@@ -2,13 +2,15 @@ import AppKit
 import SwiftUI
 
 final class StatusController: NSObject {
+    private let recorder: UsageRecorder
     private let statusItem: NSStatusItem
     private let panel: NSPanel
     private var clickMonitor: Any?
     private var keyMonitor: Any?
     private(set) var isOpen = false
 
-    init(model: UsageModel) {
+    override init() {
+        recorder = UsageRecorder()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 368, height: 560),
@@ -18,7 +20,7 @@ final class StatusController: NSObject {
         )
         super.init()
         configureStatusItem()
-        configurePanel(model: model)
+        configurePanel()
     }
 
     private func configureStatusItem() {
@@ -27,14 +29,13 @@ final class StatusController: NSObject {
         image?.isTemplate = true
         button.image = image
         button.imagePosition = .imageOnly
-        button.setButtonType(.toggle)
         button.target = self
         button.action = #selector(toggle)
         button.sendAction(on: [.leftMouseUp])
     }
 
-    private func configurePanel(model: UsageModel) {
-        let host = NSHostingView(rootView: PanelView(model: model))
+    private func configurePanel() {
+        let host = NSHostingView(rootView: PanelView(recorder: recorder))
         host.layoutSubtreeIfNeeded()
         let size = host.fittingSize
         if ProcessInfo.processInfo.environment["METERED_DEBUG"] != nil {
@@ -91,7 +92,6 @@ final class StatusController: NSObject {
         }
         panel.setFrameOrigin(NSPoint(x: x, y: y))
         panel.makeKeyAndOrderFront(nil)
-        statusItem.button?.state = .on
         isOpen = true
 
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
@@ -109,7 +109,6 @@ final class StatusController: NSObject {
     func hide() {
         guard isOpen else { return }
         panel.orderOut(nil)
-        statusItem.button?.state = .off
         isOpen = false
 
         if let monitor = clickMonitor {

@@ -7,11 +7,12 @@ No Dock icon. No extra windows. All data stays on the Mac.
 
 <img src="docs/native-today.jpg" width="380" alt="metered panel, today view">
 
-## Status: v0.1, fake data
+## Status: v0.2, fake data
 
 A working menu bar app is in `Sources/metered`. Every number in it is synthetic: the same
-seeded generator as the HTML demo, so the panel shows 1.55 GB today and 44.4 GB over 30 days
-on any machine. Nothing is measured yet and nothing is blocked yet.
+seeded generator as the HTML demo, so the panel starts at 1.55 GB today and 44.4 GB over 30 days
+on any machine. The recorder then keeps appending 0.35–2.6 MB of synthetic traffic to the current
+hour every 2 s, so the totals climb while it runs. Nothing is measured yet and nothing is blocked.
 
 Measured on the test build:
 
@@ -41,8 +42,11 @@ panel; click anywhere else or press Esc to close.
 - **Today / 30 days.** 24 hourly bars or 30 daily bars, with total and ↓/↑ split following.
 - **Hover.** Each bar has a hit target; hovering shows a guide line, a dot and a tooltip with
   the window and split. Hours that have not happened yet are empty.
-- **App list.** Sorted by usage or name; each row is tinted by its share. Click a row and the
-  chart, total and split become that app's; click the chip to clear.
+- **Click a bar.** With no app selected, clicking an hour/day scopes the total and the app list
+  to that bucket; the selected bar gets an underline. App rows are inert while a bucket is
+  selected — click the bar again or the chip to clear it.
+- **App list.** Sorted by usage or name; each row is tinted by its share. With no bucket selected,
+  click a row and the chart, total and split become that app's; click the chip to clear.
 
 ## The demo
 

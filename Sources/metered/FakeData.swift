@@ -11,9 +11,10 @@ struct UsageApp: Identifiable {
     let id: String
     let name: String
     let color: Color
-    let hourly: [Double]
-    let daily: [Double]
+    var hourly: [Double]
+    var daily: [Double]
     let upRatio: Double
+    let share: Double
 
     var initial: String { String(name.prefix(1)) }
 }
@@ -161,7 +162,8 @@ enum FakeData {
                     color: Color(hex: seed.hex),
                     hourly: hourly,
                     daily: daily,
-                    upRatio: seed.up
+                    upRatio: seed.up,
+                    share: seed.share
                 )
             )
         }
@@ -182,7 +184,8 @@ enum FakeData {
                 color: app.color,
                 hourly: app.hourly,
                 daily: rawDaily[app.id] ?? app.daily,
-                upRatio: app.upRatio
+                upRatio: app.upRatio,
+                share: app.share
             )
         }
 
@@ -201,5 +204,52 @@ struct Mulberry32 {
         t = (t ^ (t >> 15)) &* (t | 1)
         t = (t &+ ((t ^ (t >> 7)) &* (t | 61))) ^ t
         return Double(t ^ (t >> 14)) / 4_294_967_296.0
+    }
+}
+
+
+// MARK: - live recording
+
+/// Holds the seeded history and keeps appending traffic to the current hour,
+/// the way the real sampler will once it is wired up.
+final class UsageRecorder: ObservableObject {
+    @Published private(set) var model: UsageModel
+
+    private var timer: Timer?
+
+    init(live: Bool = true) {
+        model = FakeData.make()
+        if live { start() }
+    }
+
+    deinit {
+        timer?.invalidate()
+    }
+
+    func start() {
+        guard timer == nil else { return }
+        let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
+            self?.record()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    private func record() {
+        let bytes = Double.random(in: 0.35...2.6) * 1024 * 1024
+        var apps = model.apps
+
+        for i in apps.indices {
+            let delta = bytes * apps[i].share * Double.random(in: 0.6...1.4)
+            apps[i].hourly[model.nowHour] += delta
+            apps[i].daily[29] += delta
+        }
+
+        model = UsageModel(apps: apps, days: model.days)
     }
 }

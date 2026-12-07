@@ -4,7 +4,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var controller: StatusController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        controller = StatusController(model: FakeData.make())
+        controller = StatusController()
         if CommandLine.arguments.contains("--open") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
                 self?.controller?.show()
@@ -31,8 +31,12 @@ if let index = arguments.firstIndex(of: "--render"), index + 1 < arguments.count
     if let f = arguments.firstIndex(of: "--focus"), f + 1 < arguments.count {
         focus = arguments[f + 1]
     }
+    var bucket: Int?
+    if let b = arguments.firstIndex(of: "--bucket"), b + 1 < arguments.count {
+        bucket = Int(arguments[b + 1])
+    }
     MainActor.assumeIsolated {
-        RenderSnapshot.write(to: path, range: range, focus: focus)
+        RenderSnapshot.write(to: path, range: range, focus: focus, bucket: bucket)
     }
     exit(0)
 }
