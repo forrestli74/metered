@@ -36,8 +36,7 @@ final class StatusController: NSObject {
 
     private func configurePanel() {
         let host = NSHostingView(rootView: PanelView(recorder: recorder))
-        host.layoutSubtreeIfNeeded()
-        let size = host.fittingSize
+        let size = NSSize(width: 368, height: PanelView.panelHeight(rowCount: recorder.model.apps.count))
         if ProcessInfo.processInfo.environment["METERED_DEBUG"] != nil {
             FileHandle.standardError.write(Data("panel size: \(size)\n".utf8))
         }
@@ -64,6 +63,9 @@ final class StatusController: NSObject {
         if isOpen { return }
         guard let button = statusItem.button, let window = button.window else { return }
         let anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
+        // pick up apps that launched or quit since last open, then fit the panel
+        recorder.refreshApps()
+        panel.setContentSize(NSSize(width: 368, height: PanelView.panelHeight(rowCount: recorder.model.apps.count)))
         let size = panel.frame.size
 
         // At launch the status item has no window yet; wait for layout.

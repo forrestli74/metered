@@ -36,7 +36,10 @@ struct Series {
 struct UsageModel {
     let apps: [UsageApp]
     let days: [Date]
-    let nowHour = 18
+
+    var nowHour: Int {
+        Calendar.current.component(.hour, from: Date())
+    }
 
     func app(_ id: String?) -> UsageApp? {
         guard let id else { return nil }
@@ -97,26 +100,26 @@ struct UsageModel {
 
 // MARK: - synthetic traffic over real running apps
 
-enum FakeData {
-    private struct RunningSpec {
-        let id: String
-        let name: String
-        let icon: NSImage?
-    }
+struct RunningApp {
+    let id: String
+    let name: String
+    let icon: NSImage?
+}
 
+enum FakeData {
     private static let hourShape: [Double] = [
         0.25, 0.15, 0.10, 0.08, 0.08, 0.10, 0.20, 0.40, 0.70, 1.00, 1.15, 1.20,
         1.00, 0.85, 0.90, 1.00, 1.10, 1.25, 1.50, 1.70, 1.60, 1.35, 1.00, 0.60
     ]
 
-    private static let palette: [UInt32] = [
+    static let palette: [UInt32] = [
         0x7FA6FF, 0xF0C069, 0x6FD8BF, 0x86D98A, 0xC79BFF, 0xF08FA8, 0x7FD1E8, 0xD9A66B
     ]
 
-    private static let appLimit = 7
+    private static let appLimit = 20
 
-    /// Real running apps, fake traffic: the seeded history is generated once and split
-    /// across whatever the user actually has running.
+    /// Seeded history for the days before today, split across whatever is running now.
+    /// Today itself starts empty and is filled by `UsageRecorder` only.
     static func make() -> UsageModel {
         let mb = 1024.0 * 1024.0
         var rng = Mulberry32(seed: 0x6D65_7465)
@@ -137,43 +140,26 @@ enum FakeData {
         dayTotals[8] *= 1.80
         dayTotals[22] *= 1.38
 
-        var hourly = [Double](repeating: 0, count: 24)
-        for h in 0...18 {
-            hourly[h] = 120 * mb * hourShape[h] * (0.72 + rng.next() * 0.56)
-        }
-        let dailyTotals = dayTotals + [hourly.reduce(0, +)]
-
-        let specs = runningSpecs(limit: appLimit) + [RunningSpec(id: "metered.system", name: "System Services", icon: nil)]
+        let specs = runningApps(limit: appLimit) + [RunningApp(id: "metered.system", name: "System Services", icon: nil)]
         let count = specs.count
 
-        var rawWeights: [Double] = []
-        for _ in 0..<count {
-            rawWeights.append(0.45 + rng.next() * 1.55)
-        }
+        let rawWeights = (0..<count).map { _ in 0.45 + rng.next() * 1.55 }
         let weightSum = rawWeights.reduce(0, +)
         let weights = rawWeights.map { $0 / weightSum }
 
-        var rawHourly = [[Double]]()
         var rawDaily = [[Double]]()
         for _ in 0..<count {
-            rawHourly.append((0..<24).map { _ in (0.75 + rng.next() * 0.5) })
-            rawDaily.append((0..<30).map { _ in (0.75 + rng.next() * 0.5) })
+            rawDaily.append((0..<29).map { _ in 0.75 + rng.next() * 0.5 })
         }
-
-        // normalise each bucket so the apps add up to the seeded totals
-        for h in 0..<24 {
-            let sum = (0..<count).reduce(0.0) { $0 + weights[$1] * rawHourly[$1][h] }
-            guard sum > 0 else { continue }
-            for i in 0..<count {
-                rawHourly[i][h] = hourly[h] * weights[i] * rawHourly[i][h] / sum
-            }
-        }
-        for d in 0..<30 {
+        for d in 0..<29 {
             let sum = (0..<count).reduce(0.0) { $0 + weights[$1] * rawDaily[$1][d] }
             guard sum > 0 else { continue }
             for i in 0..<count {
-                rawDaily[i][d] = dailyTotals[d] * weights[i] * rawDaily[i][d] / sum
+                rawDaily[i][d] = dayTotals[d] * weights[i] * rawDaily[i][d] / sum
             }
+        }
+        for i in 0..<count {
+            rawDaily[i].append(0) // today: recorded live
         }
 
         var apps: [UsageApp] = []
@@ -184,9 +170,9 @@ enum FakeData {
                     name: spec.name,
                     color: spec.id == "metered.system" ? Color(hex: 0x939AA7) : Color(hex: palette[i % palette.count]),
                     icon: spec.icon,
-                    hourly: rawHourly[i],
+                    hourly: [Double](repeating: 0, count: 24),
                     daily: rawDaily[i],
-                    upRatio: 0.06 + rng.next() * 0.36,
+                    upRatio: 0.08 + rng.next() * 0.32,
                     share: weights[i]
                 )
             )
@@ -195,7 +181,7 @@ enum FakeData {
         return UsageModel(apps: apps, days: days)
     }
 
-    private static func runningSpecs(limit: Int) -> [RunningSpec] {
+    static func runningApps(limit: Int = 20) -> [RunningApp] {
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let ownBundle = Bundle.main.bundleIdentifier
 
@@ -210,19 +196,16 @@ enum FakeData {
             .sorted { ($0.launchDate ?? .distantPast) > ($1.launchDate ?? .distantPast) }
 
         var seen = Set<String>()
-        var result: [RunningSpec] = []
+        var result: [RunningApp] = []
         for app in candidates {
             let name = app.localizedName ?? ""
             let id = app.bundleIdentifier ?? name
             if seen.contains(id) { continue }
             seen.insert(id)
-            result.append(RunningSpec(id: id, name: name, icon: app.icon))
+            result.append(RunningApp(id: id, name: name, icon: app.icon))
             if result.count >= limit { break }
         }
 
-        if result.isEmpty {
-            result.append(RunningSpec(id: "metered.system", name: "System Services", icon: nil))
-        }
         return result
     }
 }
@@ -261,6 +244,7 @@ final class UsageRecorder: ObservableObject {
 
     func start() {
         guard timer == nil else { return }
+        record()
         let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
             self?.record()
         }
@@ -273,8 +257,70 @@ final class UsageRecorder: ObservableObject {
         timer = nil
     }
 
+    /// Re-enumerates running apps, keeping recorded history for apps that are still around.
+    func refreshApps() {
+        let specs = FakeData.runningApps() + [RunningApp(id: "metered.system", name: "System Services", icon: nil)]
+        var existing = Dictionary(model.apps.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+
+        var apps: [UsageApp] = []
+        var weights: [Double] = []
+
+        for (index, spec) in specs.enumerated() {
+            if let old = existing.removeValue(forKey: spec.id) {
+                apps.append(
+                    UsageApp(
+                        id: old.id,
+                        name: spec.name,
+                        color: old.color,
+                        icon: spec.icon,
+                        hourly: old.hourly,
+                        daily: old.daily,
+                        upRatio: old.upRatio,
+                        share: old.share
+                    )
+                )
+                weights.append(max(old.share, 0.02))
+            } else {
+                let color = spec.id == "metered.system"
+                    ? Color(hex: 0x939AA7)
+                    : Color(hex: FakeData.palette[index % FakeData.palette.count])
+                apps.append(
+                    UsageApp(
+                        id: spec.id,
+                        name: spec.name,
+                        color: color,
+                        icon: spec.icon,
+                        hourly: [Double](repeating: 0, count: 24),
+                        daily: [Double](repeating: 0, count: 30),
+                        upRatio: 0.15,
+                        share: 0
+                    )
+                )
+                weights.append(0.35)
+            }
+        }
+
+        let sum = weights.reduce(0, +)
+        if sum > 0 {
+            for i in apps.indices {
+                apps[i] = UsageApp(
+                    id: apps[i].id,
+                    name: apps[i].name,
+                    color: apps[i].color,
+                    icon: apps[i].icon,
+                    hourly: apps[i].hourly,
+                    daily: apps[i].daily,
+                    upRatio: apps[i].upRatio,
+                    share: weights[i] / sum
+                )
+            }
+        }
+
+        model = UsageModel(apps: apps, days: model.days)
+    }
+
     private func record() {
-        let bytes = Double.random(in: 0.35...2.6) * 1024 * 1024
+        let bytes = Double.random(in: 0.6...4.0) * 1024 * 1024
         var apps = model.apps
 
         for i in apps.indices {

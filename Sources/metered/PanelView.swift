@@ -10,7 +10,13 @@ struct PanelView: View {
     @State private var hoverRow: String?
     @State private var hoverBar: Int?
 
+    static let maxVisibleRows = 8
     private let contentWidth: CGFloat = 340
+
+    /// Height of the whole panel for a given number of rows (rows beyond 8 scroll).
+    static func panelHeight(rowCount: Int) -> CGFloat {
+        364 + 33 * CGFloat(min(rowCount, maxVisibleRows))
+    }
 
     init(recorder: UsageRecorder, range: RangeMode = .today, focus: String? = nil, bucket: Int? = nil) {
         self.recorder = recorder
@@ -342,12 +348,19 @@ struct PanelView: View {
         }
     }
 
+    private var visibleRows: Int { min(sortedApps.count, Self.maxVisibleRows) }
+    private var listHeight: CGFloat { max(0, CGFloat(visibleRows) * 33 - 1) }
+
     private var rows: some View {
-        VStack(spacing: 1) {
-            ForEach(sortedApps) { app in
-                row(app)
+        ScrollView(.vertical) {
+            VStack(spacing: 1) {
+                ForEach(sortedApps) { app in
+                    row(app)
+                }
             }
         }
+        .scrollIndicators(.automatic)
+        .frame(height: listHeight)
     }
 
     private func row(_ app: UsageApp) -> some View {
