@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import SwiftUI
 
 enum RangeMode: String, CaseIterable, Identifiable {
@@ -133,7 +134,7 @@ enum FakeData {
         dayTotals[8] *= 1.80
         dayTotals[22] *= 1.38
 
-        let specs = runningApps(limit: appLimit) + [RunningApp(id: "metered.system", name: "System Services", icon: nil)]
+        let specs = runningApps(limit: appLimit) + [RunningApp(id: Background.id, name: Background.name, icon: nil)]
         let count = specs.count
 
         let rawWeights = (0..<count).map { _ in 0.45 + rng.next() * 1.55 }
@@ -164,7 +165,7 @@ enum FakeData {
                 UsageApp(
                     id: spec.id,
                     name: spec.name,
-                    color: spec.id == "metered.system" ? Color(hex: 0x939AA7) : color(for: i),
+                    color: spec.id == Background.id ? Color(hex: 0x939AA7) : color(for: i),
                     icon: spec.icon,
                     hourly: [Double](repeating: 0, count: 24),
                     hourlyUp: [Double](repeating: 0, count: 24),
@@ -203,6 +204,11 @@ enum FakeData {
         }
         return result
     }
+}
+
+enum Background {
+    static let id = "background"
+    static let name = "Background processes"
 }
 
 struct RunningApp {
@@ -260,7 +266,7 @@ final class UsageRecorder: ObservableObject {
     /// Pick up apps that launched since the last open; never drops existing rows
     /// (they may hold today's recorded bytes).
     func refreshApps() {
-        let specs = FakeData.runningApps() + [RunningApp(id: "metered.system", name: "System Services", icon: nil)]
+        let specs = FakeData.runningApps() + [RunningApp(id: Background.id, name: Background.name, icon: nil)]
         var apps = model.apps
         var index = Dictionary(uniqueKeysWithValues: apps.enumerated().map { ($1.id, $0) })
 
@@ -273,7 +279,7 @@ final class UsageRecorder: ObservableObject {
                     UsageApp(
                         id: spec.id,
                         name: spec.name,
-                        color: spec.id == "metered.system" ? Color(hex: 0x939AA7) : FakeData.color(for: apps.count),
+                        color: spec.id == Background.id ? Color(hex: 0x939AA7) : FakeData.color(for: apps.count),
                         icon: spec.icon,
                         hourly: [Double](repeating: 0, count: 24),
                         hourlyUp: [Double](repeating: 0, count: 24),
@@ -296,28 +302,17 @@ final class UsageRecorder: ObservableObject {
         var touched = false
 
         for delta in deltas where delta.pid != ownPID {
-            let running = NSRunningApplication(processIdentifier: delta.pid)
-            let isRegular = running?.activationPolicy == .regular
-            let id: String
-            let name: String
-            let icon: NSImage?
-
-            if isRegular, let bundle = running?.bundleIdentifier, !bundle.isEmpty {
-                id = bundle
-                name = running?.localizedName ?? bundle
-                icon = running?.icon
-            } else {
-                id = "metered.system"
-                name = "System Services"
-                icon = nil
-            }
+            let owner = owner(for: delta)
+            let id = owner.id
+            let name = owner.name
+            let icon = owner.icon
 
             if index[id] == nil {
                 apps.append(
                     UsageApp(
                         id: id,
                         name: name,
-                        color: id == "metered.system" ? Color(hex: 0x939AA7) : FakeData.color(for: apps.count),
+                        color: id == Background.id ? Color(hex: 0x939AA7) : FakeData.color(for: apps.count),
                         icon: icon,
                         hourly: [Double](repeating: 0, count: 24),
                         hourlyUp: [Double](repeating: 0, count: 24),
@@ -343,6 +338,36 @@ final class UsageRecorder: ObservableObject {
             saveToday()
             lastSave = Date()
         }
+    }
+
+
+    /// A process is attributed to its own app when it is one, to its parent app when
+    /// it is a helper (Chrome Helper, WeChatAppEx, ...), otherwise to a row named
+    /// after the process itself.
+    private func owner(for delta: NetSampler.Delta) -> (id: String, name: String, icon: NSImage?) {
+        if let app = NSRunningApplication(processIdentifier: delta.pid),
+           app.activationPolicy == .regular,
+           let bundle = app.bundleIdentifier, !bundle.isEmpty {
+            return (bundle, app.localizedName ?? bundle, app.icon)
+        }
+
+        if let parent = parentPID(delta.pid),
+           let app = NSRunningApplication(processIdentifier: parent),
+           app.activationPolicy == .regular,
+           let bundle = app.bundleIdentifier, !bundle.isEmpty {
+            return (bundle, app.localizedName ?? bundle, app.icon)
+        }
+
+        let name = delta.name.isEmpty ? "Other" : delta.name
+        return ("proc:" + name, name, nil)
+    }
+
+    private func parentPID(_ pid: pid_t) -> pid_t? {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.size
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        guard sysctl(&mib, u_int(mib.count), &info, &size, nil, 0) == 0 else { return nil }
+        return info.kp_eproc.e_ppid
     }
 
     // MARK: persistence

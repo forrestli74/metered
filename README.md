@@ -46,11 +46,13 @@ panel; click anywhere else or press Esc to close.
 - **Click a bar.** With no app selected, clicking an hour/day scopes the total and the app list
   to that bucket; the selected bar gets an underline. App rows are inert while a bucket is
   selected — click the bar again or the chip to clear it.
-- **App list.** The apps actually running on the Mac, with their real icons (up to 20, plus a
-  System Services row), re-enumerated every time the panel opens. Byte counts are recorded, not
-  simulated. The list shows 8 rows and scrolls beyond that. Sorted by usage or name, each row
-  tinted by its share. With no bucket selected, click a row and the chart, total and split become
-  that app's; click the chip to clear.
+- **App list.** The apps actually running on the Mac, with their real icons (up to 20),
+  re-enumerated every time the panel opens. Byte counts are recorded, not simulated. Helper
+  processes are folded into their parent app (Chrome Helper → Chrome); everything else that
+  moves bytes gets its own row named after the process — `verge-mihomo`, `mDNSResponder`,
+  `node`, `curl`. The list shows 8 rows and scrolls beyond that. Sorted by usage or name, each
+  row tinted by its share. With no bucket selected, click a row and the chart, total and split
+  become that app's; click the chip to clear.
 - **Selection sticks.** Range, focused app, bucket and sort order live outside the panel, so
   closing and reopening the dropdown returns you to the same view.
 
@@ -105,6 +107,9 @@ offscreen at 2x, useful for checking UI changes without screen capture.
 
 - Processes shorter than one sampling interval (1 s) can be missed entirely.
 - Loopback transfers are counted on both ends, so local server + client double-count.
+- With a system proxy (Clash, etc.) each app's bytes go to the proxy over loopback and the proxy
+  counts the same bytes again on its way out, so totals can over-count roughly 2x. Per-app rows
+  still show each app's own traffic; the proxy row shows the egress.
 - Day rollover is not handled yet: the recorder keeps writing into today's buckets.
 - The seeded history for past days is still synthetic.
 

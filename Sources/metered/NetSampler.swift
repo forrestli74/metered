@@ -6,6 +6,7 @@ import Foundation
 final class NetSampler {
     struct Delta {
         let pid: pid_t
+        let name: String
         let down: Double
         let up: Double
     }
@@ -14,8 +15,9 @@ final class NetSampler {
     private var process: Process?
     private var pipe: Pipe?
     private var buffer = ""
-    private var pending: [pid_t: (down: Double, up: Double)] = [:]
+    private var pending: [pid_t: (down: Double, up: Double, name: String)] = [:]
     private var previous: [pid_t: (down: Double, up: Double)] = [:]
+
     private var stopped = true
 
     var onDeltas: (([Delta]) -> Void)?
@@ -96,7 +98,7 @@ final class NetSampler {
         }
     }
 
-    private func consume(_ rows: [pid_t: (down: Double, up: Double)]) {
+    private func consume(_ rows: [pid_t: (down: Double, up: Double, name: String)]) {
         var deltas: [Delta] = []
 
         for (pid, current) in rows {
@@ -104,18 +106,18 @@ final class NetSampler {
                 let down = max(0, current.down - prev.down)
                 let up = max(0, current.up - prev.up)
                 if down > 0 || up > 0 {
-                    deltas.append(Delta(pid: pid, down: down, up: up))
+                    deltas.append(Delta(pid: pid, name: current.name, down: down, up: up))
                 }
             }
         }
 
-        previous = rows
+        previous = rows.mapValues { ($0.down, $0.up) }
         if !deltas.isEmpty {
             onDeltas?(deltas)
         }
     }
 
-    private func parseRow(_ line: String, into rows: inout [pid_t: (down: Double, up: Double)]) {
+    private func parseRow(_ line: String, into rows: inout [pid_t: (down: Double, up: Double, name: String)]) {
         let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
         guard parts.count >= 3 else { return }
         guard let down = Double(parts[parts.count - 2]),
@@ -125,6 +127,6 @@ final class NetSampler {
         guard let dot = label.lastIndex(of: ".") else { return }
         guard let pid = Int32(label[label.index(after: dot)...]) else { return }
 
-        rows[pid] = (down, up)
+        rows[pid] = (down, up, String(label[..<dot]))
     }
 }
