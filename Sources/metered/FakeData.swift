@@ -341,25 +341,34 @@ final class UsageRecorder: ObservableObject {
     }
 
 
-    /// A process is attributed to its own app when it is one, to its parent app when
-    /// it is a helper (Chrome Helper, WeChatAppEx, ...), otherwise to a row named
-    /// after the process itself.
+    /// Walk the ancestry until a regular (Dock) app is found: a shell command, a helper
+    /// or an XPC service is charged to the app that launched it. Processes owned by
+    /// launchd (daemons, the proxy) keep their own row.
     private func owner(for delta: NetSampler.Delta) -> (id: String, name: String, icon: NSImage?) {
-        if let app = NSRunningApplication(processIdentifier: delta.pid),
-           app.activationPolicy == .regular,
-           let bundle = app.bundleIdentifier, !bundle.isEmpty {
-            return (bundle, app.localizedName ?? bundle, app.icon)
-        }
-
-        if let parent = parentPID(delta.pid),
-           let app = NSRunningApplication(processIdentifier: parent),
-           app.activationPolicy == .regular,
+        if let app = owningApp(for: delta.pid),
            let bundle = app.bundleIdentifier, !bundle.isEmpty {
             return (bundle, app.localizedName ?? bundle, app.icon)
         }
 
         let name = delta.name.isEmpty ? "Other" : delta.name
         return ("proc:" + name, name, nil)
+    }
+
+    private func owningApp(for pid: pid_t) -> NSRunningApplication? {
+        var current = pid
+        var depth = 0
+
+        while current > 1 && depth < 16 {
+            if let app = NSRunningApplication(processIdentifier: current),
+               app.activationPolicy == .regular {
+                return app
+            }
+            guard let parent = parentPID(current), parent != current, parent > 1 else { return nil }
+            current = parent
+            depth += 1
+        }
+
+        return nil
     }
 
     private func parentPID(_ pid: pid_t) -> pid_t? {

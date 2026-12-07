@@ -47,10 +47,12 @@ panel; click anywhere else or press Esc to close.
   to that bucket; the selected bar gets an underline. App rows are inert while a bucket is
   selected — click the bar again or the chip to clear it.
 - **App list.** The apps actually running on the Mac, with their real icons (up to 20),
-  re-enumerated every time the panel opens. Byte counts are recorded, not simulated. Helper
-  processes are folded into their parent app (Chrome Helper → Chrome); everything else that
-  moves bytes gets its own row named after the process — `verge-mihomo`, `mDNSResponder`,
-  `node`, `curl`. The list shows 8 rows and scrolls beyond that. Sorted by usage or name, each
+  re-enumerated every time the panel opens. Byte counts are recorded, not simulated. Each
+  process is charged to the app that launched it by walking the ancestry: a helper folds into
+  its app (Chrome Helper → Chrome), and `curl`, `node` or anything else run from a terminal
+  folds into that terminal. Only processes owned by launchd — the proxy, `mDNSResponder`,
+  `rapportd` — keep their own row named after the process. The list shows 8 rows and scrolls
+  beyond that. Sorted by usage or name, each
   row tinted by its share. With no bucket selected, click a row and the chart, total and split
   become that app's; click the chip to clear.
 - **Selection sticks.** Range, focused app, bucket and sort order live outside the panel, so
