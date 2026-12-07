@@ -361,12 +361,22 @@ struct PanelView: View {
             focus = selected ? nil : app.id
         } label: {
             HStack(spacing: 8) {
-                Text(app.initial)
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundColor(app.color)
-                    .frame(width: 20, height: 20)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(app.color.opacity(0.17)))
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(app.color.opacity(0.30), lineWidth: 1))
+                Group {
+                    if let icon = app.icon {
+                        Image(nsImage: icon)
+                            .resizable()
+                            .interpolation(.high)
+                            .frame(width: 20, height: 20)
+                    } else {
+                        Text(app.initial)
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundColor(app.color)
+                            .frame(width: 20, height: 20)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(app.color.opacity(0.17)))
+                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(app.color.opacity(0.30), lineWidth: 1))
+                    }
+                }
+                .frame(width: 20, height: 20)
 
                 Text(app.name)
                     .font(.system(size: 12.5))
