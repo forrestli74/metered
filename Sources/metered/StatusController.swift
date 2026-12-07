@@ -1,0 +1,124 @@
+import AppKit
+import SwiftUI
+
+final class StatusController: NSObject {
+    private let statusItem: NSStatusItem
+    private let panel: NSPanel
+    private var clickMonitor: Any?
+    private var keyMonitor: Any?
+    private(set) var isOpen = false
+
+    init(model: UsageModel) {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 368, height: 560),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: true
+        )
+        super.init()
+        configureStatusItem()
+        configurePanel(model: model)
+    }
+
+    private func configureStatusItem() {
+        guard let button = statusItem.button else { return }
+        let image = NSImage(systemSymbolName: "chart.bar.fill", accessibilityDescription: "metered")
+        image?.isTemplate = true
+        button.image = image
+        button.imagePosition = .imageOnly
+        button.setButtonType(.toggle)
+        button.target = self
+        button.action = #selector(toggle)
+        button.sendAction(on: [.leftMouseUp])
+    }
+
+    private func configurePanel(model: UsageModel) {
+        let host = NSHostingView(rootView: PanelView(model: model))
+        host.layoutSubtreeIfNeeded()
+        let size = host.fittingSize
+        if ProcessInfo.processInfo.environment["METERED_DEBUG"] != nil {
+            FileHandle.standardError.write(Data("panel size: \(size)\n".utf8))
+        }
+
+        panel.contentView = host
+        panel.setContentSize(size)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .popUpMenu
+        panel.isMovable = false
+        panel.hidesOnDeactivate = false
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.animationBehavior = .utilityWindow
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.appearance = NSAppearance(named: .darkAqua)
+    }
+
+    @objc private func toggle() {
+        isOpen ? hide() : show()
+    }
+
+    func show(retry: Int = 0) {
+        if isOpen { return }
+        guard let button = statusItem.button, let window = button.window else { return }
+        let anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
+        let size = panel.frame.size
+
+        // At launch the status item has no window yet; wait for layout.
+        guard anchor.width > 1, window.frame.width > 1, window.frame.height > 1 else {
+            if retry < 10 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                    self?.show(retry: retry + 1)
+                }
+            }
+            return
+        }
+
+        var x = anchor.maxX - size.width + 4
+        if let visible = (window.screen ?? NSScreen.main)?.visibleFrame {
+            x = min(max(visible.minX + 8, x), visible.maxX - size.width - 8)
+        }
+        var y = anchor.minY - size.height - 6
+        if let visible = (window.screen ?? NSScreen.main)?.visibleFrame {
+            y = max(visible.minY + 8, y)
+        }
+
+        if ProcessInfo.processInfo.environment["METERED_DEBUG"] != nil {
+            let screens = NSScreen.screens.map { "\($0.frame) visible=\($0.visibleFrame)" }
+            let msg = "screens=\(screens)\nstatusWindow=\(window.frame) button=\(button.frame) anchor=\(anchor)\norigin=\(x),\(y) size=\(size)\n"
+            FileHandle.standardError.write(Data(msg.utf8))
+        }
+        panel.setFrameOrigin(NSPoint(x: x, y: y))
+        panel.makeKeyAndOrderFront(nil)
+        statusItem.button?.state = .on
+        isOpen = true
+
+        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            self?.hide()
+        }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.keyCode == 53 {
+                self?.hide()
+                return nil
+            }
+            return event
+        }
+    }
+
+    func hide() {
+        guard isOpen else { return }
+        panel.orderOut(nil)
+        statusItem.button?.state = .off
+        isOpen = false
+
+        if let monitor = clickMonitor {
+            NSEvent.removeMonitor(monitor)
+            clickMonitor = nil
+        }
+        if let monitor = keyMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyMonitor = nil
+        }
+    }
+}

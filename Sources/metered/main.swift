@@ -1,0 +1,51 @@
+import AppKit
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var controller: StatusController?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        controller = StatusController(model: FakeData.make())
+        if CommandLine.arguments.contains("--open") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                self?.controller?.show()
+            }
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        controller?.hide()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+}
+
+let arguments = CommandLine.arguments
+
+// Offscreen render used to check the panel without taking a screenshot.
+if let index = arguments.firstIndex(of: "--render"), index + 1 < arguments.count {
+    let path = arguments[index + 1]
+    let range: RangeMode = arguments.contains("--month") ? .month : .today
+    var focus: String?
+    if let f = arguments.firstIndex(of: "--focus"), f + 1 < arguments.count {
+        focus = arguments[f + 1]
+    }
+    MainActor.assumeIsolated {
+        RenderSnapshot.write(to: path, range: range, focus: focus)
+    }
+    exit(0)
+}
+
+// Only one menu bar item at a time.
+if let bundleID = Bundle.main.bundleIdentifier {
+    let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+        .filter { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
+    if !others.isEmpty { exit(0) }
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.setActivationPolicy(.accessory)
+app.run()
