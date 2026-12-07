@@ -57,7 +57,7 @@ final class StatusController: NSObject {
     }
 
     @objc private func toggle() {
-        isOpen ? hide() : show()
+        isOpen ? hide(reason: "toggle") : show()
     }
 
     func show(retry: Int = 0) {
@@ -105,7 +105,7 @@ final class StatusController: NSObject {
         }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             if event.keyCode == 53 {
-                self?.hide()
+                self?.hide(reason: "key")
                 return nil
             }
             return event
@@ -116,8 +116,11 @@ final class StatusController: NSObject {
         recorder.saveNow()
     }
 
-    func hide() {
+    func hide(reason: String = "explicit") {
         guard isOpen else { return }
+        if ProcessInfo.processInfo.environment["METERED_DEBUG"] != nil {
+            FileHandle.standardError.write(Data("hide: \(reason)\n".utf8))
+        }
         panel.orderOut(nil)
         isOpen = false
 
