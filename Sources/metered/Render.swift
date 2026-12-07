@@ -4,7 +4,11 @@ import SwiftUI
 enum RenderSnapshot {
     @MainActor
     static func write(to path: String, range: RangeMode = .today, focus: String? = nil, bucket: Int? = nil) {
-        let stage = PanelView(recorder: UsageRecorder(live: false), range: range, focus: focus, bucket: bucket)
+        let state = PanelState()
+        state.range = range
+        state.focus = focus
+        state.bucket = bucket
+        let stage = PanelView(recorder: UsageRecorder(live: false), state: state)
             .padding(20)
             .background(Color(hex: 0x0A0C12))
 

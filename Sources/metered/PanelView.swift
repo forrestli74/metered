@@ -1,12 +1,17 @@
 import SwiftUI
 
+/// Selection state that outlives the panel being closed and reopened.
+final class PanelState: ObservableObject {
+    @Published var range: RangeMode = .today
+    @Published var focus: String?
+    @Published var bucket: Int?
+    @Published var byUsage = true
+}
+
 struct PanelView: View {
     @ObservedObject var recorder: UsageRecorder
+    @ObservedObject var state: PanelState
 
-    @State private var range: RangeMode
-    @State private var focus: String?
-    @State private var bucket: Int?
-    @State private var byUsage = true
     @State private var hoverRow: String?
     @State private var hoverBar: Int?
 
@@ -18,45 +23,43 @@ struct PanelView: View {
         364 + 33 * CGFloat(min(rowCount, maxVisibleRows))
     }
 
-    init(recorder: UsageRecorder, range: RangeMode = .today, focus: String? = nil, bucket: Int? = nil) {
+    init(recorder: UsageRecorder, state: PanelState = PanelState()) {
         self.recorder = recorder
-        _range = State(initialValue: range)
-        _focus = State(initialValue: focus)
-        _bucket = State(initialValue: bucket)
+        self.state = state
     }
 
     private var model: UsageModel { recorder.model }
-    private var series: Series { model.series(range: range, focus: focus) }
-    private var focused: UsageApp? { model.app(focus) }
+    private var series: Series { model.series(range: state.range, focus: state.focus) }
+    private var focused: UsageApp? { model.app(state.focus) }
     private var accent: Color { focused?.color ?? Palette.accentTop }
 
     private func value(_ app: UsageApp, bucket index: Int?) -> Double {
-        guard let index else { return model.total(app, range: range) }
-        return range == .today ? app.hourly[index] : app.daily[index]
+        guard let index else { return model.total(app, range: state.range) }
+        return state.range == .today ? app.hourly[index] : app.daily[index]
     }
 
     private var sortedApps: [UsageApp] {
-        if byUsage {
-            return model.apps.sorted { value($0, bucket: bucket) > value($1, bucket: bucket) }
+        if state.byUsage {
+            return model.apps.sorted { value($0, bucket: state.bucket) > value($1, bucket: state.bucket) }
         }
         return model.apps.sorted { $0.name < $1.name }
     }
 
     private var rowMax: Double {
-        max(model.apps.map { value($0, bucket: bucket) }.max() ?? 1, 1)
+        max(model.apps.map { value($0, bucket: state.bucket) }.max() ?? 1, 1)
     }
 
     private func caption(_ s: Series) -> String {
-        if let bucket { return s.labels[bucket] }
-        let base = range == .today ? "today" : "last 30 days"
+        if let index = state.bucket { return s.labels[index] }
+        let base = state.range == .today ? "today" : "last 30 days"
         if let focused { return "\(focused.name) · \(base)" }
         return base
     }
 
     var body: some View {
         let s = series
-        let total = bucket.map { s.values[$0] } ?? s.total
-        let up = bucket.map { s.ups[$0] } ?? s.upTotal
+        let total = state.bucket.map { s.values[$0] } ?? s.total
+        let up = state.bucket.map { s.ups[$0] } ?? s.upTotal
 
         VStack(alignment: .leading, spacing: 0) {
             header
@@ -106,15 +109,15 @@ struct PanelView: View {
         HStack(spacing: 2) {
             ForEach(RangeMode.allCases) { mode in
                 Button {
-                    range = mode
-                    bucket = nil
+                    state.range = mode
+                    state.bucket = nil
                 } label: {
                     Text(mode.title)
                         .font(.system(size: 11.5, weight: .medium))
-                        .foregroundColor(range == mode ? Palette.text : Palette.muted)
+                        .foregroundColor(state.range == mode ? Palette.text : Palette.muted)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 5)
-                        .background(RoundedRectangle(cornerRadius: 7).fill(Color.white.opacity(range == mode ? 0.10 : 0)))
+                        .background(RoundedRectangle(cornerRadius: 7).fill(Color.white.opacity(state.range == mode ? 0.10 : 0)))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -154,12 +157,12 @@ struct PanelView: View {
 
     private func metaRow(_ s: Series) -> some View {
         HStack(spacing: 8) {
-            if let bucket {
-                chip(label: s.labels[bucket], color: nil) { self.bucket = nil }
+            if let index = state.bucket {
+                chip(label: s.labels[index], color: nil) { state.bucket = nil }
             } else if let app = focused {
-                chip(label: app.name, color: app.color) { focus = nil }
+                chip(label: app.name, color: app.color) { state.focus = nil }
             } else {
-                Text(range == .today ? "PER HOUR" : "PER DAY")
+                Text(state.range == .today ? "PER HOUR" : "PER DAY")
                     .font(.system(size: 10, weight: .medium))
                     .tracking(0.6)
                     .foregroundColor(Palette.faint)
@@ -213,7 +216,7 @@ struct PanelView: View {
                     let value = s.values[i]
                     let height = value > 0 ? max(1.5, CGFloat(value / maxValue) * barArea) : 0
                     let x = CGFloat(i) * (barWidth + gap)
-                    let selected = bucket == i
+                    let selected = state.bucket == i
 
                     if selected {
                         RoundedRectangle(cornerRadius: 1)
@@ -300,10 +303,10 @@ struct PanelView: View {
     }
 
     private func selectBucket(_ index: Int) {
-        guard focus == nil else { return }
+        guard state.focus == nil else { return }
         let s = series
         guard s.values.indices.contains(index), s.values[index] > 0 else { return }
-        bucket = bucket == index ? nil : index
+        state.bucket = state.bucket == index ? nil : index
     }
 
     private func tooltip(_ s: Series, index: Int) -> some View {
@@ -329,15 +332,15 @@ struct PanelView: View {
 
     private func listHeader(_ s: Series) -> some View {
         HStack {
-            Text(bucket.map { "APPS · \(s.labels[$0].uppercased())" } ?? "APPS")
+            Text(state.bucket.map { "APPS · \(s.labels[$0].uppercased())" } ?? "APPS")
                 .font(.system(size: 10, weight: .medium))
                 .tracking(0.6)
                 .foregroundColor(Palette.faint)
             Spacer(minLength: 8)
             Button {
-                byUsage.toggle()
+                state.byUsage.toggle()
             } label: {
-                Text(byUsage ? "by usage ↓" : "by name ↓")
+                Text(state.byUsage ? "by usage ↓" : "by name ↓")
                     .font(.system(size: 10.5))
                     .foregroundColor(Palette.faint)
                     .padding(.horizontal, 5)
@@ -364,14 +367,14 @@ struct PanelView: View {
     }
 
     private func row(_ app: UsageApp) -> some View {
-        let amount = value(app, bucket: bucket)
+        let amount = value(app, bucket: state.bucket)
         let share = amount / rowMax
-        let selected = focus == app.id
+        let selected = state.focus == app.id
         let hovered = hoverRow == app.id
 
         return Button {
-            guard bucket == nil else { return }
-            focus = selected ? nil : app.id
+            guard state.bucket == nil else { return }
+            state.focus = selected ? nil : app.id
         } label: {
             HStack(spacing: 8) {
                 Group {
@@ -422,7 +425,7 @@ struct PanelView: View {
             }
             .background(
                 RoundedRectangle(cornerRadius: 7)
-                    .fill(Color.white.opacity(selected ? 0.075 : (hovered && bucket == nil ? 0.045 : 0)))
+                    .fill(Color.white.opacity(selected ? 0.075 : (hovered && state.bucket == nil ? 0.045 : 0)))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 7)

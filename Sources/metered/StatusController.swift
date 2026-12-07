@@ -3,6 +3,7 @@ import SwiftUI
 
 final class StatusController: NSObject {
     private let recorder: UsageRecorder
+    private let state = PanelState()
     private let statusItem: NSStatusItem
     private let panel: NSPanel
     private var clickMonitor: Any?
@@ -35,7 +36,7 @@ final class StatusController: NSObject {
     }
 
     private func configurePanel() {
-        let host = NSHostingView(rootView: PanelView(recorder: recorder))
+        let host = NSHostingView(rootView: PanelView(recorder: recorder, state: state))
         let size = NSSize(width: 368, height: PanelView.panelHeight(rowCount: recorder.model.apps.count))
         if ProcessInfo.processInfo.environment["METERED_DEBUG"] != nil {
             FileHandle.standardError.write(Data("panel size: \(size)\n".utf8))
@@ -65,6 +66,9 @@ final class StatusController: NSObject {
         let anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
         // pick up apps that launched or quit since last open, then fit the panel
         recorder.refreshApps()
+        if let focus = state.focus, recorder.model.app(focus) == nil {
+            state.focus = nil
+        }
         panel.setContentSize(NSSize(width: 368, height: PanelView.panelHeight(rowCount: recorder.model.apps.count)))
         let size = panel.frame.size
 
@@ -106,6 +110,10 @@ final class StatusController: NSObject {
             }
             return event
         }
+    }
+
+    func saveNow() {
+        recorder.saveNow()
     }
 
     func hide() {
