@@ -9,9 +9,10 @@ No Dock icon. No extra windows. All data stays on the Mac.
 
 ## Status: v0.3, real recording
 
-Today is recorded for real: `nettop -P -l 1` is run once a second (a short-lived child, ~6 ms),
-its per-process byte counters are diffed, and the deltas are charged to the app that owns the
-process — walking the ancestry so shell commands and helpers land on their app. Today's hourly buckets persist to
+Today is recorded for real: a cheap `getifaddrs` interface-counter check runs every second and
+only when bytes actually moved is a short-lived `nettop -P -l 1` snapshot taken (~6 ms), diffed
+and charged to the app that owns each process — walking the ancestry so shell commands and
+helpers land on their app. Idle machines cost almost nothing; active ones sample once a second. Today's hourly buckets persist to
 `~/Library/Application Support/metered/today.json` and are restored on launch. Seeded history
 covers the 29 days **before** today only.
 
@@ -107,7 +108,9 @@ offscreen at 2x, useful for checking UI changes without screen capture.
 
 ## Known limits
 
-- Processes shorter than one sampling interval (1 s) can be missed entirely.
+- Processes shorter than one sampling interval can be missed entirely. Polling cannot fix
+  this: per-process counters vanish when the process exits. Complete capture needs a Network
+  Extension (Apple entitlement) or a root BPF helper.
 - Loopback is excluded (`nettop -t external`). LAN traffic — NAS, AirDrop, a local server on
   `192.168.x.x` — is still counted on the regular interface; excluding private ranges would need
   per-connection sampling.

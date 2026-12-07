@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 
 /// Snapshots per-process byte counters with `nettop -l 1` once a second and turns
@@ -15,15 +16,18 @@ final class NetSampler {
     private var timer: Timer?
     private var previous: [pid_t: (down: Double, up: Double)] = [:]
     private var busy = false
+    private var lastSampled = Date.distantPast
+    private var lastInterfaceBytes: UInt64 = 0
 
     var onDeltas: (([Delta]) -> Void)?
 
     func start(interval: TimeInterval = 1) {
         guard timer == nil else { return }
+        lastInterfaceBytes = InterfaceTotals.bytes()
         sample()
 
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
-            self?.sample()
+            self?.tick()
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
@@ -34,9 +38,21 @@ final class NetSampler {
         timer = nil
     }
 
+    /// Cheap check every second: only run `nettop` when the interface counters moved.
+    private func tick() {
+        let now = InterfaceTotals.bytes()
+        let active = now != lastInterfaceBytes
+        lastInterfaceBytes = now
+
+        if active || Date().timeIntervalSince(lastSampled) > 15 {
+            sample()
+        }
+    }
+
     private func sample() {
         guard !busy else { return }
         busy = true
+        lastSampled = Date()
 
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let rows = Self.read()
@@ -105,5 +121,36 @@ final class NetSampler {
         }
 
         return rows
+    }
+}
+
+
+/// Sum of IBytes/OBytes across non-loopback interfaces. One `getifaddrs` call
+/// costs microseconds, so it can gate the expensive per-process sampling.
+enum InterfaceTotals {
+    static func bytes() -> UInt64 {
+        var head: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&head) == 0, let first = head else { return 0 }
+        defer { freeifaddrs(head) }
+
+        var total: UInt64 = 0
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+
+        while let current = cursor {
+            let entry = current.pointee
+            let family = entry.ifa_addr?.pointee.sa_family
+
+            if family == UInt8(AF_LINK), let data = entry.ifa_data {
+                let name = String(cString: entry.ifa_name)
+                if !name.hasPrefix("lo") {
+                    let stats = data.assumingMemoryBound(to: if_data.self).pointee
+                    total += UInt64(stats.ifi_ibytes) + UInt64(stats.ifi_obytes)
+                }
+            }
+
+            cursor = entry.ifa_next
+        }
+
+        return total
     }
 }
