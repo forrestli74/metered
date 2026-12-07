@@ -1,8 +1,9 @@
 import AppKit
 import Foundation
 
-/// Keeps a single `nettop` child alive and turns its once-per-second snapshots into
-/// per-process byte deltas. No root required.
+/// Snapshots per-process byte counters with `nettop -l 1` once a second and turns
+/// successive snapshots into deltas. Each sample costs a few milliseconds; the
+/// long-lived `nettop -l 0` mode costs a full core, so it is avoided.
 final class NetSampler {
     struct Delta {
         let pid: pid_t
@@ -11,90 +12,39 @@ final class NetSampler {
         let up: Double
     }
 
-    private let queue = DispatchQueue(label: "metered.nettop")
-    private var process: Process?
-    private var pipe: Pipe?
-    private var buffer = ""
-    private var pending: [pid_t: (down: Double, up: Double, name: String)] = [:]
+    private var timer: Timer?
     private var previous: [pid_t: (down: Double, up: Double)] = [:]
-
-    private var stopped = true
+    private var busy = false
 
     var onDeltas: (([Delta]) -> Void)?
 
-    deinit {
-        stop()
-    }
+    func start(interval: TimeInterval = 1) {
+        guard timer == nil else { return }
+        sample()
 
-    func start() {
-        guard process == nil else { return }
-        stopped = false
-        launch()
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            self?.sample()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
     }
 
     func stop() {
-        stopped = true
-        pipe?.fileHandleForReading.readabilityHandler = nil
-        process?.terminationHandler = nil
-        process?.terminate()
-        process = nil
-        pipe = nil
+        timer?.invalidate()
+        timer = nil
     }
 
-    private func launch() {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/nettop")
-        process.arguments = ["-P", "-x", "-l", "0", "-s", "1", "-n", "-t", "external", "-J", "bytes_in,bytes_out"]
+    private func sample() {
+        guard !busy else { return }
+        busy = true
 
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-
-        pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
-            let data = handle.availableData
-            guard !data.isEmpty else { return }
-            self?.queue.async { self?.ingest(data) }
-        }
-
-        process.terminationHandler = { [weak self] _ in
-            self?.queue.asyncAfter(deadline: .now() + 2) {
-                guard let self, !self.stopped else { return }
-                self.process = nil
-                self.launch()
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let rows = Self.read()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.busy = false
+                self.consume(rows)
             }
-        }
-
-        do {
-            try process.run()
-        } catch {
-            return
-        }
-
-        self.process = process
-        self.pipe = pipe
-    }
-
-    private func ingest(_ data: Data) {
-        buffer += String(decoding: data, as: UTF8.self)
-
-        var lines = buffer.components(separatedBy: "\n")
-        buffer = lines.removeLast()
-
-        for line in lines {
-            if line.contains("bytes_in") {
-                flush()
-            } else {
-                parseRow(line, into: &pending)
-            }
-        }
-    }
-
-    private func flush() {
-        guard !pending.isEmpty else { return }
-        let rows = pending
-        pending = [:]
-        DispatchQueue.main.async { [weak self] in
-            self?.consume(rows)
         }
     }
 
@@ -117,16 +67,43 @@ final class NetSampler {
         }
     }
 
-    private func parseRow(_ line: String, into rows: inout [pid_t: (down: Double, up: Double, name: String)]) {
-        let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
-        guard parts.count >= 3 else { return }
-        guard let down = Double(parts[parts.count - 2]),
-              let up = Double(parts[parts.count - 1]) else { return }
+    static func read() -> [pid_t: (down: Double, up: Double, name: String)] {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/nettop")
+        process.arguments = ["-P", "-x", "-l", "1", "-n", "-t", "external", "-J", "bytes_in,bytes_out"]
 
-        let label = parts.dropLast(2).joined(separator: " ")
-        guard let dot = label.lastIndex(of: ".") else { return }
-        guard let pid = Int32(label[label.index(after: dot)...]) else { return }
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
 
-        rows[pid] = (down, up, String(label[..<dot]))
+        do {
+            try process.run()
+        } catch {
+            return [:]
+        }
+
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+
+        return parseRows(String(decoding: data, as: UTF8.self))
+    }
+
+    static func parseRows(_ text: String) -> [pid_t: (down: Double, up: Double, name: String)] {
+        var rows: [pid_t: (down: Double, up: Double, name: String)] = [:]
+
+        for line in text.split(separator: "\n").dropFirst() {
+            let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
+            guard parts.count >= 3 else { continue }
+            guard let down = Double(parts[parts.count - 2]),
+                  let up = Double(parts[parts.count - 1]) else { continue }
+
+            let label = parts.dropLast(2).joined(separator: " ")
+            guard let dot = label.lastIndex(of: ".") else { continue }
+            guard let pid = Int32(label[label.index(after: dot)...]) else { continue }
+
+            rows[pid] = (down, up, String(label[..<dot]))
+        }
+
+        return rows
     }
 }

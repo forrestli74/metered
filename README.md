@@ -9,9 +9,9 @@ No Dock icon. No extra windows. All data stays on the Mac.
 
 ## Status: v0.3, real recording
 
-Today is recorded for real: a single long-lived `nettop` streams per-process byte counters once a
-second, and the deltas are attributed to the owning app by bundle identifier (`System Services` for
-daemons and command-line tools). Today's hourly buckets persist to
+Today is recorded for real: `nettop -P -l 1` is run once a second (a short-lived child, ~6 ms),
+its per-process byte counters are diffed, and the deltas are charged to the app that owns the
+process — walking the ancestry so shell commands and helpers land on their app. Today's hourly buckets persist to
 `~/Library/Application Support/metered/today.json` and are restored on launch. Seeded history
 covers the 29 days **before** today only.
 
@@ -20,7 +20,7 @@ Measured on the test build:
 | | |
 | --- | --- |
 | Binary | 707 KB (bundle ~1 MB) |
-| Idle CPU | ~0 % (one `nettop` reading per second) |
+| Idle CPU | ~1 % (one short `nettop` snapshot per second) |
 | Memory footprint | ~19 MB |
 
 ## Run it
