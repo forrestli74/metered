@@ -4,6 +4,7 @@ import SwiftUI
 final class StatusController: NSObject {
     private let recorder: UsageRecorder
     private let state = PanelState()
+    private let network = NetworkMonitor()
     private let statusItem: NSStatusItem
     private let panel: NSPanel
     private var clickMonitor: Any?
@@ -36,7 +37,7 @@ final class StatusController: NSObject {
     }
 
     private func configurePanel() {
-        let host = NSHostingView(rootView: PanelView(recorder: recorder, state: state))
+        let host = NSHostingView(rootView: PanelView(recorder: recorder, state: state, network: network))
         let size = NSSize(width: 368, height: PanelView.panelHeight(rowCount: recorder.model.apps.count))
         if ProcessInfo.processInfo.environment["METERED_DEBUG"] != nil {
             FileHandle.standardError.write(Data("panel size: \(size)\n".utf8))

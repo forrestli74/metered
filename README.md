@@ -106,10 +106,14 @@ offscreen at 2x, useful for checking UI changes without screen capture.
 ## Known limits
 
 - Processes shorter than one sampling interval (1 s) can be missed entirely.
-- Loopback transfers are counted on both ends, so local server + client double-count.
-- With a system proxy (Clash, etc.) each app's bytes go to the proxy over loopback and the proxy
-  counts the same bytes again on its way out, so totals can over-count roughly 2x. Per-app rows
-  still show each app's own traffic; the proxy row shows the egress.
+- Loopback is excluded (`nettop -t external`). LAN traffic — NAS, AirDrop, a local server on
+  `192.168.x.x` — is still counted on the regular interface; excluding private ranges would need
+  per-connection sampling.
+- With a system proxy (Clash, etc.) apps talk to the proxy over loopback, which is excluded, so
+  their bytes show up under the proxy's row instead of the app. Per-app attribution through a
+  proxy needs connection tracking.
+- No SSID or per-network grouping: macOS gates the Wi-Fi name behind Location permission, and
+  usage is not bucketed per network yet. The footer only knows interface type + metered flag.
 - Day rollover is not handled yet: the recorder keeps writing into today's buckets.
 - The seeded history for past days is still synthetic.
 

@@ -44,7 +44,7 @@ final class NetSampler {
     private func launch() {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/nettop")
-        process.arguments = ["-P", "-x", "-l", "0", "-s", "1", "-n", "-J", "bytes_in,bytes_out"]
+        process.arguments = ["-P", "-x", "-l", "0", "-s", "1", "-n", "-t", "external", "-J", "bytes_in,bytes_out"]
 
         let pipe = Pipe()
         process.standardOutput = pipe

@@ -11,6 +11,7 @@ final class PanelState: ObservableObject {
 struct PanelView: View {
     @ObservedObject var recorder: UsageRecorder
     @ObservedObject var state: PanelState
+    @ObservedObject var network: NetworkMonitor
 
     @State private var hoverRow: String?
     @State private var hoverBar: Int?
@@ -23,9 +24,10 @@ struct PanelView: View {
         364 + 33 * CGFloat(min(rowCount, maxVisibleRows))
     }
 
-    init(recorder: UsageRecorder, state: PanelState = PanelState()) {
+    init(recorder: UsageRecorder, state: PanelState = PanelState(), network: NetworkMonitor = NetworkMonitor(preview: true)) {
         self.recorder = recorder
         self.state = state
+        self.network = network
     }
 
     private var model: UsageModel { recorder.model }
@@ -453,8 +455,10 @@ struct PanelView: View {
 
             HStack {
                 HStack(spacing: 6) {
-                    Circle().fill(Palette.green).frame(width: 5, height: 5)
-                    Text("Metered connection")
+                    Circle()
+                        .fill(network.metered ? Color(hex: 0xF0C069) : Palette.green)
+                        .frame(width: 5, height: 5)
+                    Text("\(network.label) · \(network.metered ? "metered" : "unmetered")")
                 }
                 Spacer(minLength: 8)
                 Text("3 paused")
