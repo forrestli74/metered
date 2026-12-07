@@ -92,14 +92,22 @@ final class NetSampler {
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
 
+        // nettop normally exits in ~10 ms; if it ever hangs, do not stall sampling forever.
+        let watchdog = DispatchWorkItem {
+            if process.isRunning { process.terminate() }
+        }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5, execute: watchdog)
+
         do {
             try process.run()
         } catch {
+            watchdog.cancel()
             return [:]
         }
 
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
+        watchdog.cancel()
 
         return parseRows(String(decoding: data, as: UTF8.self))
     }
