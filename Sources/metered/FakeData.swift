@@ -232,6 +232,7 @@ final class UsageRecorder: ObservableObject {
     @Published private(set) var model: UsageModel
 
     private var timer: Timer?
+    private var lastTick = Date()
 
     init(live: Bool = true) {
         model = FakeData.make()
@@ -244,6 +245,7 @@ final class UsageRecorder: ObservableObject {
 
     func start() {
         guard timer == nil else { return }
+        lastTick = Date()
         record()
         let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
             self?.record()
@@ -320,11 +322,24 @@ final class UsageRecorder: ObservableObject {
     }
 
     private func record() {
-        let bytes = Double.random(in: 0.6...4.0) * 1024 * 1024
+        let now = Date()
+        let dt = min(max(now.timeIntervalSince(lastTick), 0.5), 10)
+        lastTick = now
+
+        // ~35 KB/s baseline plus a rare burst; about 55 KB/s on average, which
+        // lines up with the ~1.5 GB days in the seeded history.
+        var bytes = 35_000.0 * dt
+        if Double.random(in: 0..<1) < 0.04 {
+            bytes += Double.random(in: 600_000...1_400_000)
+        }
+
         var apps = model.apps
+        let weights = apps.map { $0.share * Double.random(in: 0.6...1.4) }
+        let weightSum = weights.reduce(0, +)
+        guard weightSum > 0 else { return }
 
         for i in apps.indices {
-            let delta = bytes * apps[i].share * Double.random(in: 0.6...1.4)
+            let delta = bytes * weights[i] / weightSum
             apps[i].hourly[model.nowHour] += delta
             apps[i].daily[29] += delta
         }

@@ -10,8 +10,9 @@ No Dock icon. No extra windows. All data stays on the Mac.
 ## Status: v0.2, fake data
 
 A working menu bar app is in `Sources/metered`. Seeded history covers the 29 days **before**
-today; today starts empty and is filled only by the recorder, which appends 0.6–4 MB of synthetic
-traffic every 2 s to the current hour. Nothing is measured yet and nothing is blocked.
+today; today starts empty and is filled only by the recorder. Recording is elapsed-time based:
+about 35 KB/s with rare bursts (roughly 55 KB/s average, which matches the ~1.5 GB seeded days),
+always added to the real current hour. Nothing is measured yet and nothing is blocked.
 
 Measured on the test build:
 
