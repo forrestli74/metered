@@ -1,19 +1,11 @@
-import AppKit
 import Darwin
 import Foundation
 
 /// Reads per-connection byte counters from Clash Verge / mihomo's local controller
-/// (`GET /connections`) and turns successive snapshots into per-app deltas for
-/// non-TUN (HTTP / SOCKS5 / Mixed) proxied traffic.
+/// (`GET /connections`) and turns successive snapshots into per-process deltas, for both
+/// system-proxy (HTTP / SOCKS5) and TUN connections. `nettop -t external` sees neither:
+/// the app's socket is on loopback or `utun*`.
 final class MihomoSampler {
-    struct AppDelta {
-        let id: String
-        let name: String
-        let icon: NSImage?
-        let down: Double
-        let up: Double
-    }
-
     private enum Endpoint {
         case unixSocket(String)
         case http(host: String, port: Int, secret: String?)
@@ -23,8 +15,8 @@ final class MihomoSampler {
         struct Connection: Decodable {
             struct Metadata: Decodable {
                 let type: String?
-                let process: String?
-                let processPath: String?
+                let network: String?
+                let sourcePort: String?
             }
 
             let id: String
@@ -39,11 +31,11 @@ final class MihomoSampler {
     private var endpoint: Endpoint?
     private var lastDiscovery = Date.distantPast
     private var previous: [String: (down: Double, up: Double)] = [:]
-    private var appBundleCache: [String: (id: String, name: String, icon: NSImage?)] = [:]
+    private var owners: [String: pid_t] = [:]
 
-    /// Fetches `/connections` and returns per-app deltas for non-TUN proxy connections.
+    /// Fetches `/connections` and returns per-process deltas for proxied connections.
     /// Runs synchronously on a background queue; returns `[]` quickly if no controller is reachable.
-    func sample() -> [AppDelta] {
+    func sample() -> [NetSampler.Delta] {
         if endpoint == nil || Date().timeIntervalSince(lastDiscovery) > 30 {
             endpoint = discoverEndpoint()
             lastDiscovery = Date()
@@ -63,93 +55,42 @@ final class MihomoSampler {
 
         let conns = response.connections ?? []
         var nextPrev: [String: (down: Double, up: Double)] = [:]
-        var byApp: [String: (name: String, icon: NSImage?, down: Double, up: Double)] = [:]
+        var nextOwners: [String: pid_t] = [:]
+        var byPID: [pid_t: (down: Double, up: Double)] = [:]
+        var ports: [SocketOwners.Key: pid_t]?
 
         for conn in conns {
             nextPrev[conn.id] = (conn.download, conn.upload)
 
-            // TUN connections are already counted on the originating app by `nettop` via `utun*`;
-            // skip them here so we only re-attribute loopback/system-proxy connections.
-            let connType = (conn.metadata.type ?? "").lowercased()
-            if connType == "tun" || connType == "inner" {
-                continue
-            }
+            // mihomo's own requests (DNS, rule updates) have no originating app.
+            if conn.metadata.type?.lowercased() == "inner" { continue }
 
-            let downDelta: Double
-            let upDelta: Double
-            if let prev = previous[conn.id] {
-                downDelta = max(0, conn.download - prev.down)
-                upDelta = max(0, conn.upload - prev.up)
-            } else {
-                // New connection opened since last tick: count its initial bytes as long as
-                // we already have a baseline (or if it's small/fresh).
-                downDelta = previous.isEmpty ? 0 : conn.download
-                upDelta = previous.isEmpty ? 0 : conn.upload
+            // The controller rarely names the process (`find-process-mode: strict`), so match
+            // the connection's source port against open sockets. Resolve even while idle, so
+            // a connection that closes soon after its next burst is already known.
+            var pid = owners[conn.id]
+            if pid == nil, let port = conn.metadata.sourcePort.flatMap({ UInt16($0) }) {
+                if ports == nil { ports = SocketOwners.snapshot() }
+                pid = ports?[SocketOwners.Key(port: port, udp: conn.metadata.network?.lowercased() == "udp")]
             }
+            nextOwners[conn.id] = pid
 
-            guard downDelta > 0 || upDelta > 0 else { continue }
-            guard let owner = resolveOwner(processPath: conn.metadata.processPath, process: conn.metadata.process) else {
-                continue
-            }
+            // A connection opened since the last sample counts in full once there is a baseline.
+            let prev = previous[conn.id] ?? (previous.isEmpty ? (conn.download, conn.upload) : (0, 0))
+            let down = max(0, conn.download - prev.down)
+            let up = max(0, conn.upload - prev.up)
 
-            if var existing = byApp[owner.id] {
-                existing.down += downDelta
-                existing.up += upDelta
-                byApp[owner.id] = existing
-            } else {
-                byApp[owner.id] = (owner.name, owner.icon, downDelta, upDelta)
-            }
+            guard let pid, down > 0 || up > 0 else { continue }
+            let total = byPID[pid] ?? (0, 0)
+            byPID[pid] = (total.down + down, total.up + up)
         }
 
         previous = nextPrev
+        owners = nextOwners
 
-        return byApp.map { id, v in
-            AppDelta(id: id, name: v.name, icon: v.icon, down: v.down, up: v.up)
+        return byPID.map { pid, v in
+            NetSampler.Delta(pid: pid, name: SocketOwners.name(of: pid), down: v.down, up: v.up)
         }
-    }
-
-    // MARK: - app resolution
-
-    private func resolveOwner(processPath: String?, process: String?) -> (id: String, name: String, icon: NSImage?)? {
-        if let path = processPath, !path.isEmpty {
-            if let appRange = path.range(of: ".app/") ?? (path.hasSuffix(".app") ? path.endIndex..<path.endIndex : nil) {
-                let appPath: String
-                if path.hasSuffix(".app") {
-                    appPath = path
-                } else {
-                    appPath = String(path[..<appRange.upperBound].dropLast())
-                }
-                if let cached = appBundleCache[appPath] {
-                    return cached
-                }
-                let resolved = loadAppBundle(at: appPath)
-                appBundleCache[appPath] = resolved
-                return resolved
-            }
-
-            let binary = URL(fileURLWithPath: path).lastPathComponent
-            if !binary.isEmpty {
-                return ("proc:" + binary, binary, nil)
-            }
-        }
-
-        if let proc = process, !proc.isEmpty {
-            return ("proc:" + proc, proc, nil)
-        }
-
-        return nil
-    }
-
-    private func loadAppBundle(at appPath: String) -> (id: String, name: String, icon: NSImage?) {
-        let url = URL(fileURLWithPath: appPath)
-        let bundle = Bundle(url: url)
-        let fallbackName = url.deletingPathExtension().lastPathComponent
-        let name = (bundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
-            ?? (bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String)
-            ?? fallbackName
-        let id = bundle?.bundleIdentifier ?? ("proc:" + fallbackName)
-        let icon = NSWorkspace.shared.icon(forFile: appPath)
-        return (id, name, icon)
     }
 
     // MARK: - endpoint discovery
@@ -157,11 +98,13 @@ final class MihomoSampler {
     private func discoverEndpoint() -> Endpoint? {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let socketCandidates = [
+            "/var/run/clash-verge-service/users/\(getuid())/verge-mihomo.sock",
+            "\(NSTemporaryDirectory())verge-mihomo.sock",
             "/tmp/verge/verge-mihomo.sock",
             "/tmp/verge-mihomo.sock",
             "\(home)/Library/Application Support/io.github.clash-verge-rev.clash-verge-rev/verge-mihomo.sock"
         ]
-        for sock in socketCandidates where FileManager.default.fileExists(atPath: sock) {
+        for sock in socketCandidates where fetchConnections(from: .unixSocket(sock)) != nil {
             return .unixSocket(sock)
         }
 

@@ -349,12 +349,12 @@ struct UsageModel {
 struct UsageStoreFile: Codable {
     struct HourlyAppRecord: Codable {
         var name: String
-        /// Direct (non-TUN / non-proxied) traffic
+        /// Direct (non-proxied) traffic
         var hourly: [Double]
         var hourlyUp: [Double]
         var meteredHourly: [Double]
         var meteredHourlyUp: [Double]
-        /// Traffic through TUN / attributed from proxy
+        /// Traffic attributed from the proxy to an app (and the matching share on the proxy)
         var tunHourly: [Double]
         var tunHourlyUp: [Double]
         var meteredTunHourly: [Double]
@@ -398,12 +398,12 @@ struct UsageStoreFile: Codable {
 
     struct DailyAppRecord: Codable {
         var name: String
-        /// Direct (non-TUN / non-proxied) traffic
+        /// Direct (non-proxied) traffic
         var total: Double
         var up: Double
         var meteredTotal: Double
         var meteredUp: Double
-        /// Traffic through TUN / attributed from proxy
+        /// Traffic attributed from the proxy to an app (and the matching share on the proxy)
         var tunTotal: Double
         var tunUp: Double
         var meteredTunTotal: Double
@@ -474,8 +474,6 @@ final class UsageRecorder: ObservableObject {
     private var colorMap: [String: Color] = [:]
     private var nextColorIndex = 0
     private var activeDayKey: String
-    private var carryUtunDown: Double = 0
-    private var carryUtunUp: Double = 0
 
     private static let cycleDayDefaultsKey = "metered.cycleStartDay"
     private static let meteredOnlyDefaultsKey = "metered.meteredOnly"
@@ -732,44 +730,7 @@ final class UsageRecorder: ObservableObject {
             }
         }
 
-        // 1. TUN split: bytes carried over utun* are placed in `tun` on both normal apps
-        //    (proportionally up to utun*) and proxy processes (up to utun* + 15% overhead).
-        let overheadFactor = 1.15
-        let normalSumDown = normalEntries.reduce(0.0) { $0 + $1.directDown }
-        let normalSumUp = normalEntries.reduce(0.0) { $0 + $1.directUp }
-        let tunShareDown = normalSumDown > 0 ? min(1.0, sample.utunDown / normalSumDown) : 0
-        let tunShareUp = normalSumUp > 0 ? min(1.0, sample.utunUp / normalSumUp) : 0
-
-        if tunShareDown > 0 || tunShareUp > 0 {
-            for idx in normalEntries.indices {
-                let td = normalEntries[idx].directDown * tunShareDown
-                let tu = normalEntries[idx].directUp * tunShareUp
-                normalEntries[idx].directDown -= td
-                normalEntries[idx].tunDown += td
-                normalEntries[idx].directUp -= tu
-                normalEntries[idx].tunUp += tu
-            }
-        }
-
-        var creditDown = sample.utunDown * overheadFactor + carryUtunDown
-        var creditUp = sample.utunUp * overheadFactor + carryUtunUp
-
-        for idx in proxyEntries.indices {
-            let td = min(proxyEntries[idx].directDown, creditDown)
-            proxyEntries[idx].directDown -= td
-            proxyEntries[idx].tunDown += td
-            creditDown -= td
-
-            let tu = min(proxyEntries[idx].directUp, creditUp)
-            proxyEntries[idx].directUp -= tu
-            proxyEntries[idx].tunUp += tu
-            creditUp -= tu
-        }
-
-        carryUtunDown = min(creditDown, sample.utunDown * overheadFactor)
-        carryUtunUp = min(creditUp, sample.utunUp * overheadFactor)
-
-        // 2. System-proxy attribution (mihomo `/connections` non-TUN traffic):
+        // 1. Proxy attribution (mihomo `/connections`, system proxy and TUN):
         //    Move attributed bytes from `proxy.direct` -> `proxy.tun`, and record the same
         //    bytes in `app.tun`. When toggle is ON, `app.tun` is shown and `proxy.tun` hidden;
         //    when toggle is OFF, `proxy.tun` is shown and `app.tun` hidden.
@@ -777,18 +738,19 @@ final class UsageRecorder: ObservableObject {
         var availProxyUp = proxyEntries.reduce(0.0) { $0 + $1.directUp }
 
         for pDelta in sample.proxyDeltas {
-            guard !isProxyProcess(id: pDelta.id, name: pDelta.name) else { continue }
+            let app = owner(for: pDelta)
+            guard pDelta.pid != ownPID, !isProxyProcess(id: app.id, name: app.name) else { continue }
             let moveDown = min(pDelta.down, availProxyDown)
             let moveUp = min(pDelta.up, availProxyUp)
             guard moveDown > 0 || moveUp > 0 else { continue }
 
-            if let icon = pDelta.icon {
-                runningById[pDelta.id] = RunningApp(id: pDelta.id, name: pDelta.name, icon: icon)
+            if let icon = app.icon {
+                runningById[app.id] = RunningApp(id: app.id, name: app.name, icon: icon)
             }
             normalEntries.append(BucketedEntry(
-                id: pDelta.id,
-                name: pDelta.name,
-                icon: pDelta.icon,
+                id: app.id,
+                name: app.name,
+                icon: app.icon,
                 directDown: 0,
                 directUp: 0,
                 tunDown: moveDown,
@@ -816,7 +778,7 @@ final class UsageRecorder: ObservableObject {
             }
         }
 
-        // 3. Persist both `direct` and `tun` buckets for every entry.
+        // 2. Persist both `direct` and `tun` buckets for every entry.
         var touched = false
         for entry in normalEntries + proxyEntries {
             let directTotal = entry.directDown + entry.directUp

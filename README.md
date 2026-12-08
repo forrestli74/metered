@@ -114,9 +114,9 @@ offscreen at 2x, useful for checking UI changes without screen capture.
 - Loopback is excluded (`nettop -t external`). LAN traffic — NAS, AirDrop, a local server on
   `192.168.x.x` — is still counted on the regular interface; excluding private ranges would need
   per-connection sampling.
-- With a system proxy (Clash, etc.) apps talk to the proxy over loopback, which is excluded, so
-  their bytes show up under the proxy's row instead of the app. Per-app attribution through a
-  proxy needs connection tracking.
+- Per-app attribution through a proxy works only with Clash Verge / mihomo, whose connection
+  list is matched to apps by source port. Other proxies and VPNs keep the bytes on their own row,
+  as do root-owned processes and connections that open and close between two samples.
 - No SSID or per-network grouping: macOS gates the Wi-Fi name behind Location permission, and
   usage is not bucketed per network yet. The footer only knows interface type + metered flag.
 - Day rollover is not handled yet: the recorder keeps writing into today's buckets.
