@@ -33,7 +33,7 @@ open build/metered.app --args --open
 
 Or just `./scripts/run.sh` to rebuild and relaunch. Quit with `pkill -f metered.app`.
 
-The app is `LSUIElement`: no Dock icon. Click the bar-chart glyph in the menu bar to open the
+The app is `LSUIElement`: no Dock icon. Click the capped-bars glyph in the menu bar to open the
 panel; click anywhere else or press Esc to close.
 
 ## What works

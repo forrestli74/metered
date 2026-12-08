@@ -55,9 +55,7 @@ final class StatusController: NSObject {
 
     private func configureStatusItem() {
         guard let button = statusItem.button else { return }
-        let image = NSImage(systemSymbolName: "chart.bar.fill", accessibilityDescription: "metered")
-        image?.isTemplate = true
-        button.image = image
+        button.image = menuBarIcon()
         button.imagePosition = .imageOnly
         button.target = self
         button.action = #selector(toggle)
