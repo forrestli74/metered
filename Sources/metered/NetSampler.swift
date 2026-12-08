@@ -13,17 +13,28 @@ final class NetSampler {
         let up: Double
     }
 
+    struct Sample {
+        let deltas: [Delta]
+        let utunDown: Double
+        let utunUp: Double
+        let proxyDeltas: [MihomoSampler.AppDelta]
+    }
+
     private var timer: Timer?
     private var previous: [pid_t: (down: Double, up: Double)] = [:]
     private var busy = false
     private var lastSampled = Date.distantPast
     private var lastInterfaceBytes: UInt64 = 0
+    private var lastSampledUtun: (down: UInt64, up: UInt64)?
+    private let mihomo = MihomoSampler()
 
-    var onDeltas: (([Delta]) -> Void)?
+    var onSample: ((Sample) -> Void)?
 
     func start(interval: TimeInterval = 1) {
         guard timer == nil else { return }
-        lastInterfaceBytes = InterfaceTotals.bytes()
+        let snap = InterfaceTotals.snapshot()
+        lastInterfaceBytes = snap.total
+        lastSampledUtun = (snap.utunDown, snap.utunUp)
         sample()
 
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
@@ -40,9 +51,9 @@ final class NetSampler {
 
     /// Cheap check every second: only run `nettop` when the interface counters moved.
     private func tick() {
-        let now = InterfaceTotals.bytes()
-        let active = now != lastInterfaceBytes
-        lastInterfaceBytes = now
+        let snap = InterfaceTotals.snapshot()
+        let active = snap.total != lastInterfaceBytes
+        lastInterfaceBytes = snap.total
 
         if active || Date().timeIntervalSince(lastSampled) > 15 {
             sample()
@@ -56,15 +67,21 @@ final class NetSampler {
 
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let rows = Self.read()
+            let snap = InterfaceTotals.snapshot()
+            let proxyDeltas = self?.mihomo.sample() ?? []
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.busy = false
-                self.consume(rows)
+                self.consume(rows, utun: (snap.utunDown, snap.utunUp), proxyDeltas: proxyDeltas)
             }
         }
     }
 
-    private func consume(_ rows: [pid_t: (down: Double, up: Double, name: String)]) {
+    private func consume(
+        _ rows: [pid_t: (down: Double, up: Double, name: String)],
+        utun: (down: UInt64, up: UInt64),
+        proxyDeltas: [MihomoSampler.AppDelta]
+    ) {
         var deltas: [Delta] = []
 
         for (pid, current) in rows {
@@ -77,9 +94,20 @@ final class NetSampler {
             }
         }
 
+        let utunDown: Double
+        let utunUp: Double
+        if let prev = lastSampledUtun {
+            utunDown = utun.down >= prev.down ? Double(utun.down - prev.down) : 0
+            utunUp = utun.up >= prev.up ? Double(utun.up - prev.up) : 0
+        } else {
+            utunDown = 0
+            utunUp = 0
+        }
+        lastSampledUtun = utun
+
         previous = rows.mapValues { ($0.down, $0.up) }
         if !deltas.isEmpty {
-            onDeltas?(deltas)
+            onSample?(Sample(deltas: deltas, utunDown: utunDown, utunUp: utunUp, proxyDeltas: proxyDeltas))
         }
     }
 
@@ -133,15 +161,25 @@ final class NetSampler {
 }
 
 
-/// Sum of IBytes/OBytes across non-loopback interfaces. One `getifaddrs` call
-/// costs microseconds, so it can gate the expensive per-process sampling.
+/// Sum of IBytes/OBytes across non-loopback interfaces, plus `utun*` totals
+/// used to detect and deduplicate TUN-forwarded proxy traffic.
 enum InterfaceTotals {
-    static func bytes() -> UInt64 {
+    struct Snapshot {
+        let total: UInt64
+        let utunDown: UInt64
+        let utunUp: UInt64
+    }
+
+    static func snapshot() -> Snapshot {
         var head: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&head) == 0, let first = head else { return 0 }
+        guard getifaddrs(&head) == 0, let first = head else {
+            return Snapshot(total: 0, utunDown: 0, utunUp: 0)
+        }
         defer { freeifaddrs(head) }
 
         var total: UInt64 = 0
+        var utunDown: UInt64 = 0
+        var utunUp: UInt64 = 0
         var cursor: UnsafeMutablePointer<ifaddrs>? = first
 
         while let current = cursor {
@@ -152,13 +190,19 @@ enum InterfaceTotals {
                 let name = String(cString: entry.ifa_name)
                 if !name.hasPrefix("lo") {
                     let stats = data.assumingMemoryBound(to: if_data.self).pointee
-                    total += UInt64(stats.ifi_ibytes) + UInt64(stats.ifi_obytes)
+                    let ibytes = UInt64(stats.ifi_ibytes)
+                    let obytes = UInt64(stats.ifi_obytes)
+                    total &+= ibytes &+ obytes
+                    if name.hasPrefix("utun") {
+                        utunDown &+= ibytes
+                        utunUp &+= obytes
+                    }
                 }
             }
 
             cursor = entry.ifa_next
         }
 
-        return total
+        return Snapshot(total: total, utunDown: utunDown, utunUp: utunUp)
     }
 }

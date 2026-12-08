@@ -3,12 +3,24 @@ import SwiftUI
 
 enum RenderSnapshot {
     @MainActor
-    static func write(to path: String, range: RangeMode = .today, focus: String? = nil, bucket: Int? = nil) {
+    static func write(
+        to path: String,
+        range: RangeMode = .today,
+        focus: String? = nil,
+        bucket: Int? = nil,
+        showSettings: Bool = false,
+        cycleStartDay: Int? = nil,
+        meteredOnly: Bool? = nil
+    ) {
         let state = PanelState()
         state.range = range
         state.focus = focus
         state.bucket = bucket
-        let stage = PanelView(recorder: UsageRecorder(live: false), state: state)
+        state.showSettings = showSettings
+        let stage = PanelView(
+            recorder: UsageRecorder(live: false, cycleStartDay: cycleStartDay, meteredOnly: meteredOnly),
+            state: state
+        )
             .padding(20)
             .background(Color(hex: 0x0A0C12))
 

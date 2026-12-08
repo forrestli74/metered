@@ -1,18 +1,22 @@
 import AppKit
+import Combine
 import SwiftUI
 
 final class StatusController: NSObject {
     private let recorder: UsageRecorder
     private let state = PanelState()
-    private let network = NetworkMonitor()
+    private let network: NetworkMonitor
     private let statusItem: NSStatusItem
     private let panel: NSPanel
     private var clickMonitor: Any?
     private var keyMonitor: Any?
+    private var cancellables = Set<AnyCancellable>()
     private(set) var isOpen = false
 
     override init() {
-        recorder = UsageRecorder()
+        let net = NetworkMonitor()
+        network = net
+        recorder = UsageRecorder(isMetered: { net.metered })
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 368, height: 560),
@@ -23,6 +27,30 @@ final class StatusController: NSObject {
         super.init()
         configureStatusItem()
         configurePanel()
+
+        state.$showSettings
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] showSettings in
+                self?.resizePanelKeepingTop(showSettings: showSettings)
+            }
+            .store(in: &cancellables)
+    }
+
+    private func resizePanelKeepingTop(showSettings: Bool) {
+        let newHeight = PanelView.panelHeight(
+            rowCount: recorder.model.apps.count,
+            showSettings: showSettings,
+            hasCustomExcluded: !recorder.customExcluded.isEmpty
+        )
+        var frame = panel.frame
+        let topY = frame.maxY
+        frame.size = NSSize(width: 368, height: newHeight)
+        frame.origin.y = topY - newHeight
+        if let visible = (panel.screen ?? NSScreen.main)?.visibleFrame {
+            frame.origin.y = max(visible.minY + 8, frame.origin.y)
+        }
+        panel.setFrame(frame, display: true)
     }
 
     private func configureStatusItem() {
@@ -38,7 +66,14 @@ final class StatusController: NSObject {
 
     private func configurePanel() {
         let host = NSHostingView(rootView: PanelView(recorder: recorder, state: state, network: network))
-        let size = NSSize(width: 368, height: PanelView.panelHeight(rowCount: recorder.model.apps.count))
+        let size = NSSize(
+            width: 368,
+            height: PanelView.panelHeight(
+                rowCount: recorder.model.apps.count,
+                showSettings: state.showSettings,
+                hasCustomExcluded: !recorder.customExcluded.isEmpty
+            )
+        )
         if ProcessInfo.processInfo.environment["METERED_DEBUG"] != nil {
             FileHandle.standardError.write(Data("panel size: \(size)\n".utf8))
         }
@@ -70,7 +105,16 @@ final class StatusController: NSObject {
         if let focus = state.focus, recorder.model.app(focus) == nil {
             state.focus = nil
         }
-        panel.setContentSize(NSSize(width: 368, height: PanelView.panelHeight(rowCount: recorder.model.apps.count)))
+        panel.setContentSize(
+            NSSize(
+                width: 368,
+                height: PanelView.panelHeight(
+                    rowCount: recorder.model.apps.count,
+                    showSettings: state.showSettings,
+                    hasCustomExcluded: !recorder.customExcluded.isEmpty
+                )
+            )
+        )
         let size = panel.frame.size
 
         // At launch the status item has no window yet; wait for layout.
@@ -106,7 +150,12 @@ final class StatusController: NSObject {
         }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             if event.keyCode == 53 {
-                self?.hide(reason: "key")
+                guard let self else { return nil }
+                if self.state.showSettings {
+                    self.state.showSettings = false
+                } else {
+                    self.hide(reason: "key")
+                }
                 return nil
             }
             return event

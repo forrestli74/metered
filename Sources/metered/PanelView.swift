@@ -6,6 +6,7 @@ final class PanelState: ObservableObject {
     @Published var focus: String?
     @Published var bucket: Int?
     @Published var byUsage = true
+    @Published var showSettings = false
 }
 
 struct PanelView: View {
@@ -20,8 +21,11 @@ struct PanelView: View {
     private let contentWidth: CGFloat = 340
 
     /// Height of the whole panel for a given number of rows (rows beyond 8 scroll).
-    static func panelHeight(rowCount: Int) -> CGFloat {
-        364 + 33 * CGFloat(min(rowCount, maxVisibleRows))
+    static func panelHeight(rowCount: Int, showSettings: Bool = false, hasCustomExcluded: Bool = false) -> CGFloat {
+        if showSettings {
+            return hasCustomExcluded ? 656 : 628
+        }
+        return 371 + 33 * CGFloat(min(rowCount, maxVisibleRows))
     }
 
     init(recorder: UsageRecorder, state: PanelState = PanelState(), network: NetworkMonitor = NetworkMonitor(preview: true)) {
@@ -37,7 +41,14 @@ struct PanelView: View {
 
     private func value(_ app: UsageApp, bucket index: Int?) -> Double {
         guard let index else { return model.total(app, range: state.range) }
-        return state.range == .today ? app.hourly[index] : app.daily[index]
+        switch state.range {
+        case .today:
+            return index < app.hourly.count ? app.hourly[index] : 0
+        case .cycle:
+            return index < app.daily.count ? app.daily[index] : 0
+        case .history:
+            return index < app.monthly.count ? app.monthly[index] : 0
+        }
     }
 
     private var sortedApps: [UsageApp] {
@@ -52,25 +63,36 @@ struct PanelView: View {
     }
 
     private func caption(_ s: Series) -> String {
-        if let index = state.bucket { return s.labels[index] }
-        let base = state.range == .today ? "today" : "last 30 days"
-        if let focused { return "\(focused.name) · \(base)" }
-        return base
+        let scope = recorder.meteredOnly ? " · metered" : ""
+        if let index = state.bucket, index < s.labels.count { return s.labels[index] + scope }
+        let base: String
+        switch state.range {
+        case .today: base = "today"
+        case .cycle: base = model.cycleRangeCaption()
+        case .history: base = model.historyRangeCaption()
+        }
+        if let focused { return "\(focused.name) · \(base)\(scope)" }
+        return base + scope
     }
 
     var body: some View {
         let s = series
-        let total = state.bucket.map { s.values[$0] } ?? s.total
-        let up = state.bucket.map { s.ups[$0] } ?? s.upTotal
+        let total = state.bucket.flatMap { $0 < s.values.count ? s.values[$0] : nil } ?? s.total
+        let up = state.bucket.flatMap { $0 < s.ups.count ? s.ups[$0] : nil } ?? s.upTotal
 
         VStack(alignment: .leading, spacing: 0) {
             header
-            segmented.padding(.top, 12)
-            totalRow(total: total, up: up, caption: caption(s)).padding(.top, 13)
-            metaRow(s).padding(.top, 12)
-            chart(s).padding(.top, 7)
-            listHeader(s).padding(.top, 13)
-            rows.padding(.top, 4)
+            if state.showSettings {
+                SettingsView(recorder: recorder, state: state)
+                    .padding(.top, 14)
+            } else {
+                segmented.padding(.top, 12)
+                totalRow(total: total, up: up, caption: caption(s)).padding(.top, 13)
+                metaRow(s).padding(.top, 12)
+                chart(s).padding(.top, 11)
+                listHeader(s).padding(.top, 13)
+                rows.padding(.top, 4)
+            }
             footer.padding(.top, 9)
         }
         .padding(14)
@@ -85,23 +107,60 @@ struct PanelView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Image(systemName: "chart.bar.fill")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(Palette.accentTop)
-                .frame(width: 23, height: 23)
-                .background(RoundedRectangle(cornerRadius: 7).fill(Palette.accentTop.opacity(0.16)))
-                .overlay(RoundedRectangle(cornerRadius: 7).stroke(Palette.accentTop.opacity(0.28), lineWidth: 1))
+            if state.showSettings {
+                Button {
+                    state.showSettings = false
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(Palette.muted)
+                            .frame(width: 23, height: 23)
+                            .background(RoundedRectangle(cornerRadius: 7).fill(Color.white.opacity(0.06)))
+                            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.white.opacity(0.10), lineWidth: 1))
 
-            Text("metered")
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundColor(Palette.text)
+                        Text("Settings")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(Palette.text)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
 
-            Spacer(minLength: 8)
+                Spacer(minLength: 8)
+            } else {
+                Image(systemName: "chart.bar.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(Palette.accentTop)
+                    .frame(width: 23, height: 23)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(Palette.accentTop.opacity(0.16)))
+                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(Palette.accentTop.opacity(0.28), lineWidth: 1))
 
-            Circle().fill(Palette.green).frame(width: 4, height: 4)
-            Text("live")
-                .font(.system(size: 10.5))
-                .foregroundColor(Palette.muted)
+                Text("metered")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(Palette.text)
+
+                Spacer(minLength: 8)
+
+                Circle().fill(Palette.green).frame(width: 4, height: 4)
+                Text("live")
+                    .font(.system(size: 10.5))
+                    .foregroundColor(Palette.muted)
+
+                Button {
+                    state.showSettings = true
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundColor(Palette.muted)
+                        .frame(width: 22, height: 22)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.05)))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Settings")
+            }
         }
     }
 
@@ -113,8 +172,9 @@ struct PanelView: View {
                 Button {
                     state.range = mode
                     state.bucket = nil
+                    hoverBar = nil
                 } label: {
-                    Text(mode.title)
+                    Text(mode.title(cycleStartDay: model.cycleStartDay))
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundColor(state.range == mode ? Palette.text : Palette.muted)
                         .frame(maxWidth: .infinity)
@@ -159,19 +219,71 @@ struct PanelView: View {
 
     private func metaRow(_ s: Series) -> some View {
         HStack(spacing: 8) {
-            if let index = state.bucket {
+            if let index = state.bucket, index < s.labels.count {
                 chip(label: s.labels[index], color: nil) { state.bucket = nil }
             } else if let app = focused {
                 chip(label: app.name, color: app.color) { state.focus = nil }
             } else {
-                Text(state.range == .today ? "PER HOUR" : "PER DAY")
+                let unit: String = {
+                    switch state.range {
+                    case .today: return "PER HOUR"
+                    case .cycle: return "PER DAY"
+                    case .history: return "PER MONTH"
+                    }
+                }()
+                Text(unit)
                     .font(.system(size: 10, weight: .medium))
                     .tracking(0.6)
                     .foregroundColor(Palette.faint)
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: 8)
+            meteredToggle
         }
-        .frame(height: 19)
+        .frame(height: 22)
+    }
+
+    private var meteredToggle: some View {
+        let metered = recorder.meteredOnly
+        return HStack(spacing: 1) {
+            Button {
+                recorder.setMeteredOnly(false)
+                state.bucket = nil
+            } label: {
+                Text("All")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundColor(!metered ? Palette.text : Palette.faint)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(!metered ? 0.11 : 0)))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                recorder.setMeteredOnly(true)
+                state.bucket = nil
+            } label: {
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(Color(hex: 0xF0C069).opacity(metered ? 1 : 0.45))
+                        .frame(width: 4.5, height: 4.5)
+                    Text("Metered")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(metered ? Color(hex: 0xF0C069) : Palette.faint)
+                }
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(
+                    RoundedRectangle(cornerRadius: 5)
+                        .fill(metered ? Color(hex: 0xF0C069).opacity(0.16) : Color.clear)
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 7).fill(Color.white.opacity(0.05)))
+        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.white.opacity(0.08), lineWidth: 1))
     }
 
     private func chip(label: String, color: Color?, action: @escaping () -> Void) -> some View {
@@ -201,20 +313,62 @@ struct PanelView: View {
 
     private func chart(_ s: Series) -> some View {
         GeometryReader { geo in
-            let n = s.values.count
-            let gap: CGFloat = n > 24 ? 3 : 2.5
-            let width = geo.size.width
-            let barWidth = max(1, (width - gap * CGFloat(n - 1)) / CGFloat(n))
-            let maxValue = max(s.values.max() ?? 1, 1) * 1.1
+            let n = max(s.values.count, 1)
+            let gap: CGFloat = n <= 12 ? 6 : (n > 24 ? 3 : 2.5)
+            let rawMax = s.values.max() ?? 0
+            let yMax = niceByteCeiling(rawMax)
+            let maxValue = max(yMax, 1)
+            let yAxisWidth: CGFloat = 42
+            let yAxisGap: CGFloat = 6
+            let plotWidth = max(1, geo.size.width - yAxisWidth - yAxisGap)
+            let barWidth = max(1, (plotWidth - gap * CGFloat(n - 1)) / CGFloat(n))
             let barArea: CGFloat = 86
 
             ZStack(alignment: .topLeading) {
+                // Horizontal reference gridlines (top, mid, baseline)
                 Rectangle()
-                    .fill(Color.white.opacity(0.07))
-                    .frame(width: width, height: 1)
+                    .fill(Color.white.opacity(0.045))
+                    .frame(width: plotWidth, height: 1)
+                    .offset(y: 0)
+
+                Rectangle()
+                    .fill(Color.white.opacity(0.045))
+                    .frame(width: plotWidth, height: 1)
+                    .offset(y: barArea / 2)
+
+                Rectangle()
+                    .fill(Color.white.opacity(0.08))
+                    .frame(width: plotWidth, height: 1)
                     .offset(y: barArea)
 
-                ForEach(0..<n, id: \.self) { i in
+                // Y-axis tick labels on the right
+                if yMax > 0 {
+                    Text(fmtAxisBytes(yMax))
+                        .font(.system(size: 9))
+                        .monospacedDigit()
+                        .foregroundColor(Palette.faint)
+                        .lineLimit(1)
+                        .frame(width: yAxisWidth, alignment: .trailing)
+                        .offset(x: plotWidth + yAxisGap, y: -5)
+
+                    Text(fmtAxisBytes(yMax / 2))
+                        .font(.system(size: 9))
+                        .monospacedDigit()
+                        .foregroundColor(Palette.faint)
+                        .lineLimit(1)
+                        .frame(width: yAxisWidth, alignment: .trailing)
+                        .offset(x: plotWidth + yAxisGap, y: barArea / 2 - 5)
+                }
+
+                Text("0")
+                    .font(.system(size: 9))
+                    .monospacedDigit()
+                    .foregroundColor(Palette.faint)
+                    .lineLimit(1)
+                    .frame(width: yAxisWidth, alignment: .trailing)
+                    .offset(x: plotWidth + yAxisGap, y: barArea - 5)
+
+                ForEach(0..<s.values.count, id: \.self) { i in
                     let value = s.values[i]
                     let height = value > 0 ? max(1.5, CGFloat(value / maxValue) * barArea) : 0
                     let x = CGFloat(i) * (barWidth + gap)
@@ -274,7 +428,7 @@ struct PanelView: View {
                             .monospacedDigit()
                             .foregroundColor(Palette.faint)
                             .frame(width: 44)
-                            .offset(x: min(max(0, x + barWidth / 2 - 22), width - 44), y: barArea + 5)
+                            .offset(x: min(max(0, x + barWidth / 2 - 22), plotWidth - 44), y: barArea + 5)
                     }
                 }
 
@@ -294,7 +448,7 @@ struct PanelView: View {
 
                     tooltip(s, index: i)
                         .offset(
-                            x: min(max(0, x - 70), width - 140),
+                            x: min(max(0, x - 70), plotWidth - 140),
                             y: max(0, barArea - height - 52)
                         )
                         .allowsHitTesting(false)
@@ -334,7 +488,7 @@ struct PanelView: View {
 
     private func listHeader(_ s: Series) -> some View {
         HStack {
-            Text(state.bucket.map { "APPS · \(s.labels[$0].uppercased())" } ?? "APPS")
+            Text(state.bucket.flatMap { $0 < s.labels.count ? "APPS · \(s.labels[$0].uppercased())" : nil } ?? "APPS")
                 .font(.system(size: 10, weight: .medium))
                 .tracking(0.6)
                 .foregroundColor(Palette.faint)
@@ -441,6 +595,11 @@ struct PanelView: View {
                 hoverRow = app.id
             } else if hoverRow == app.id {
                 hoverRow = nil
+            }
+        }
+        .contextMenu {
+            Button("Treat as VPN / proxy (TUN dedup)") {
+                recorder.excludeApp(id: app.id, name: app.name)
             }
         }
     }
