@@ -4,6 +4,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var controller: StatusController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        LoginItem.registerOnFirstLaunch()
         controller = StatusController()
         if CommandLine.arguments.contains("--open") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in

@@ -56,6 +56,8 @@ panel; click anywhere else or press Esc to close.
   beyond that. Sorted by usage or name, each
   row tinted by its share. With no bucket selected, click a row and the chart, total and split
   become that app's; click the chip to clear.
+- **Launch at login.** An installed copy (in `/Applications`) registers itself as a login item
+  on first launch. Switch it off in Settings or in System Settings → Login Items.
 - **Selection sticks.** Range, focused app, bucket and sort order live outside the panel, so
   closing and reopening the dropdown returns you to the same view.
 

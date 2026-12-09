@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var displayedMonth: Date = CycleCalendar.startOfMonth(for: Date())
     @State private var confirmingClear = false
     @State private var justCleared = false
+    @State private var launchAtLogin = LoginItem.isEnabled
 
     private let cal = Calendar.current
     private let weekdays = ["S", "M", "T", "W", "T", "F", "S"]
@@ -30,8 +31,42 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 14) {
             cycleSection
             proxySection
+            startupSection
             cleanDataSection
         }
+    }
+
+    // MARK: startup
+
+    private var startupSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            sectionTitle("STARTUP")
+
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Launch at login")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundColor(Palette.text)
+                    if LoginItem.needsApproval {
+                        Text("Allow metered in System Settings → Login Items.")
+                            .font(.system(size: 10))
+                            .foregroundColor(Palette.muted)
+                    }
+                }
+
+                Spacer(minLength: 6)
+
+                customSwitch(isOn: launchAtLogin) {
+                    LoginItem.setEnabled(!launchAtLogin)
+                    launchAtLogin = LoginItem.isEnabled
+                }
+            }
+            .padding(11)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.04)))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.08), lineWidth: 1))
+        }
+        // The panel is reused, so re-read in case System Settings changed it.
+        .onAppear { launchAtLogin = LoginItem.isEnabled }
     }
 
     // MARK: proxy / VPN exclusion

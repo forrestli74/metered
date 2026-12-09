@@ -23,7 +23,7 @@ struct PanelView: View {
     /// Height of the whole panel for a given number of rows (rows beyond 8 scroll).
     static func panelHeight(rowCount: Int, showSettings: Bool = false, hasCustomExcluded: Bool = false) -> CGFloat {
         if showSettings {
-            return hasCustomExcluded ? 656 : 628
+            return hasCustomExcluded ? 718 : 690
         }
         return 371 + 33 * CGFloat(min(rowCount, maxVisibleRows))
     }
