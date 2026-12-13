@@ -1,0 +1,17 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test
+      - run: ./scripts/build-app.sh
+      - run: ditto -c -k --keepParent build/metered.app metered.zip
+      - run: gh release create "$GITHUB_REF_NAME" metered.zip --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

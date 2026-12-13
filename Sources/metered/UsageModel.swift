@@ -1047,9 +1047,15 @@ final class UsageRecorder: ObservableObject {
     private func loadStore() {
         let todayKey = Self.dayFormatter.string(from: Date())
 
-        if let data = try? Data(contentsOf: Self.storageURL),
-           let loaded = try? JSONDecoder().decode(UsageStoreFile.self, from: data) {
-            store = loaded
+        if let data = try? Data(contentsOf: Self.storageURL) {
+            if let loaded = try? JSONDecoder().decode(UsageStoreFile.self, from: data) {
+                store = loaded
+            } else {
+                // Unreadable history: keep the bytes aside so the next save cannot destroy them.
+                let backup = Self.appSupportDir.appendingPathComponent("usage.corrupt-\(Int(Date().timeIntervalSince1970)).json")
+                try? data.write(to: backup, options: .atomic)
+                NSLog("metered: usage.json unreadable, copied to \(backup.lastPathComponent)")
+            }
         } else if let legacyData = try? Data(contentsOf: Self.legacyTodayURL),
                   let legacy = try? JSONDecoder().decode(LegacyDayRecord.self, from: legacyData) {
             var hourlyMap: [String: UsageStoreFile.HourlyAppRecord] = [:]
