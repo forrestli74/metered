@@ -11,6 +11,11 @@ let package = Package(
         .executableTarget(
             name: "metered",
             path: "Sources/metered"
+        ),
+        .testTarget(
+            name: "meteredTests",
+            dependencies: ["metered"],
+            path: "Tests/meteredTests"
         )
     ]
 )
