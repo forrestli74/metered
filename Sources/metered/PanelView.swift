@@ -620,7 +620,6 @@ struct PanelView: View {
                     Text("\(network.label) · \(network.metered ? "metered" : "unmetered")")
                 }
                 Spacer(minLength: 8)
-                Text("3 paused")
             }
             .font(.system(size: 10.5))
             .foregroundColor(Palette.faint)

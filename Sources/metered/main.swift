@@ -55,7 +55,8 @@ if let index = arguments.firstIndex(of: "--render"), index + 1 < arguments.count
             bucket: bucket,
             showSettings: showSettings,
             cycleStartDay: startDay,
-            meteredOnly: meteredOnly
+            meteredOnly: meteredOnly,
+            menuBar: arguments.contains("--menubar")
         )
     }
     exit(0)
