@@ -16,6 +16,7 @@ mkdir -p "$APP/Contents/Resources"
 swift scripts/make-icon.swift build/AppIcon.iconset
 iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
 
-codesign --force --sign - "$APP" >/dev/null 2>&1 || true
+codesign --force --sign - "$APP"
+codesign --verify --strict "$APP"
 
 echo "$PWD/$APP"

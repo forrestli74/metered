@@ -1,9 +1,11 @@
+<p align="center"><img src="docs/icon.png" width="96" alt="metered app icon"></p>
+
 # metered
 
 A free, native menu bar app for macOS that shows which apps are using your data — built for
 metered connections like phone hotspots. Meter only: it never blocks or slows anything.
 
-<img src="docs/native-today.jpg" width="380" alt="metered panel, today view">
+<img src="docs/native-today.jpg" width="380" alt="metered panel, today view, with the menu bar icon above it">
 <img src="docs/native-month.jpg" width="380" alt="metered panel, billing cycle view">
 
 - One menu bar item, no Dock icon, no windows.
@@ -15,24 +17,19 @@ Requires macOS 14+.
 
 ## Install
 
-Release build (unsigned — the script avoids the Gatekeeper prompt):
+1. Download `metered.dmg` from the [latest release](https://github.com/forrestli74/metered/releases/latest).
+2. Open it and drag **metered** onto **Applications**.
+3. Open **metered** from Applications. macOS says it can't verify the app — the app is not
+   signed with a paid Apple Developer ID. Click **Done**.
+4. Allow it once:
+   - **macOS 15 and later:** System Settings → Privacy & Security → scroll down to
+     "metered was blocked" → **Open Anyway** → confirm with your password or Touch ID → **Open**.
+   - **macOS 14:** right-click metered in Applications → **Open** → **Open**.
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/forrestli74/metered/main/scripts/install.sh | bash
-```
+macOS remembers the choice; you won't be asked again. The icon appears in the menu bar.
 
-From source (needs Xcode or the Swift toolchain):
-
-```sh
-git clone https://github.com/forrestli74/metered && cd metered
-./scripts/install.sh --build
-```
-
-If you download `metered.zip` from the Releases page in a browser instead, macOS will refuse to
-open it. Clear the quarantine flag once: `xattr -dr com.apple.quarantine /Applications/metered.app`.
-
-Quit with `pkill -x metered`. Uninstall by deleting `/Applications/metered.app` and
-`~/Library/Application Support/metered`.
+Quit by right-clicking the menu bar icon → **Quit metered**. Uninstall by deleting
+`/Applications/metered.app` and `~/Library/Application Support/metered`.
 
 ## How it works
 
@@ -64,15 +61,23 @@ and config (including its API secret, used on localhost only). Nothing leaves yo
 
 ## Development
 
+Needs Xcode or the Swift toolchain.
+
 ```sh
 swift test                 # calendar / billing-cycle tests
-./scripts/run.sh           # rebuild and relaunch
-.build/release/metered --render /tmp/panel.png [--month] [--focus <app>]   # offscreen panel PNG
+./scripts/run.sh           # build and relaunch the menu bar app
+./scripts/make-dmg.sh      # build/metered.dmg, same as a release
+.build/release/metered --render /tmp/panel.png [--month] [--menubar] [--focus <app>]   # offscreen panel PNG
 ```
 
 Layout: `Sources/metered/` — `NetSampler` (nettop), `MihomoSampler` (Clash), `UsageModel`
 (recording, cycles, storage), `PanelView` / `SettingsView` (SwiftUI), `StatusController` (menu bar).
-Releases: push a `v*` tag; CI builds and attaches `metered.zip`.
+
+**CI:** every PR and push to `main` runs `swift test` and builds the dmg.
+**Release:** bump `CFBundleShortVersionString` in `scripts/Info.plist`, merge, then
+`git tag vX.Y.Z && git push --tags`. The release workflow checks the tag matches the version,
+tests, builds `metered.dmg` and publishes it. Run the workflow manually to get the dmg as an
+artifact without publishing.
 
 ## License
 

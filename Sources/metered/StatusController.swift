@@ -59,7 +59,7 @@ final class StatusController: NSObject {
         button.imagePosition = .imageOnly
         button.target = self
         button.action = #selector(toggle)
-        button.sendAction(on: [.leftMouseUp])
+        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
     }
 
     private func configurePanel() {
@@ -91,7 +91,21 @@ final class StatusController: NSObject {
     }
 
     @objc private func toggle() {
+        if NSApp.currentEvent?.type == .rightMouseUp {
+            showContextMenu()
+            return
+        }
         isOpen ? hide(reason: "toggle") : show()
+    }
+
+    /// Right-click the menu bar icon to quit; the app has no Dock icon or menu bar.
+    private func showContextMenu() {
+        hide(reason: "context menu")
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Quit metered", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        statusItem.menu = menu
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
     }
 
     func show(retry: Int = 0) {
